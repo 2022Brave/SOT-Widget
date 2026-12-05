@@ -15,17 +15,16 @@ object WidgetUpdater {
         val manager = AppWidgetManager.getInstance(context)
         val component = ComponentName(context, SotWidgetProvider::class.java)
         val ids = manager.getAppWidgetIds(component)
-        if (ids.isNotEmpty()) {
-            SotWidgetProvider.updateWidgets(context, manager, ids)
-        }
+        if (ids.isNotEmpty()) SotWidgetProvider.updateWidgets(context, manager, ids)
     }
 
     fun schedule(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val component = ComponentName(context, SotWidgetProvider::class.java)
+        if (manager.getAppWidgetIds(component).isEmpty()) return
         val request = PeriodicWorkRequestBuilder<SotUpdateWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request
+            UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request
         )
     }
 
