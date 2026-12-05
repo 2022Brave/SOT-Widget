@@ -9,6 +9,7 @@ class SotUpdateWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        ChargeTracker.recordIfFullAndPlugged(applicationContext)
         WidgetUpdater.refresh(applicationContext)
         return Result.success()
     }
