@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.widget.RemoteViews
 
@@ -63,11 +62,6 @@ class SotWidgetProvider : AppWidgetProvider() {
                         if (hasAccess) "Auto-updates • Tap to refresh" else "Open app to grant access"
                     )
                     setProgressBar(R.id.sot_progress, 360, minutes.coerceIn(0, 360), false)
-                    setProgressTintList(R.id.sot_progress, ColorStateList.valueOf(palette.accent))
-                    setProgressBackgroundTintList(
-                        R.id.sot_progress,
-                        ColorStateList.valueOf(palette.track)
-                    )
 
                     val refreshIntent = Intent(context, SotWidgetProvider::class.java).apply {
                         action = ACTION_REFRESH
