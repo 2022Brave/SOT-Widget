@@ -47,6 +47,9 @@ class MainActivity : Activity() {
 
     private var cachedMode = -1
     private var cachedSotMillis = 0L
+    private var cachedTodayMillis = 0L
+    private var cachedSinceBootMillis = 0L
+    private var cachedSinceChargeMillis = 0L
     private var lastReconcileAt = 0L
     private var lastAnimatedMinute = Long.MIN_VALUE
 
@@ -417,8 +420,11 @@ class MainActivity : Activity() {
         setPadding(0, dp(2), 0, 0)
     }
 
-    private fun currentDailyProgress(): Float =
-        (SotCalculator.todayMillis(this) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)
+    private fun currentDailyProgress(): Float {
+        if (!SotCalculator.hasUsageAccess(this)) return 0f
+        val today = cachedTodayMillis + (System.currentTimeMillis() - lastReconcileAt).coerceAtLeast(0L)
+        return (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)
+    }
 
     private fun accentColor(): Int = when (WidgetPreferences.accent(this)) {
         WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
@@ -516,10 +522,15 @@ class MainActivity : Activity() {
 
         if (mode != cachedMode || now - lastReconcileAt >= 30_000L) {
             cachedSotMillis = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
+            cachedTodayMillis = if (allowed) SotCalculator.todayMillis(this) else 0L
+            cachedSinceBootMillis = if (allowed) SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART) else 0L
+            cachedSinceChargeMillis = if (allowed && WidgetPreferences.lastFullCharge(this) != 0L)
+                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_FULL_CHARGE) else 0L
             cachedMode = mode
             lastReconcileAt = now
         }
-        val liveValue = if (allowed) cachedSotMillis + (now - lastReconcileAt).coerceAtLeast(0L) else 0L
+        val elapsedSinceReconcile = (now - lastReconcileAt).coerceAtLeast(0L)
+        val liveValue = if (allowed) cachedSotMillis + elapsedSinceReconcile else 0L
 
         val minuteBucket = liveValue / 60_000L
         sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
@@ -538,11 +549,11 @@ class MainActivity : Activity() {
                     .setDuration(220L).start()
             }
         }
-        todayMetric.text = "Today  " + SotCalculator.formattedTime(if (allowed) SotCalculator.todayMillis(this) else 0L)
+        todayMetric.text = "Today  " + SotCalculator.formattedTime(if (allowed) cachedTodayMillis + elapsedSinceReconcile else 0L)
         val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
         val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
         val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
-            else SotCalculator.formattedTime(if (allowed) SotCalculator.currentMillis(this, sinceMode) else 0L)
+            else SotCalculator.formattedTime(if (allowed) (if (sinceMode == WidgetPreferences.SINCE_RESTART) cachedSinceBootMillis else cachedSinceChargeMillis) + elapsedSinceReconcile else 0L)
         periodMetric.text = "$sinceLabel  $sinceValue"
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
