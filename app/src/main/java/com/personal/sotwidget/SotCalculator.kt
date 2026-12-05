@@ -12,14 +12,34 @@ import java.util.Calendar
 object SotCalculator {
     private const val SESSION_LOOKBACK = 12L * 60L * 60L * 1000L
 
-    fun hasUsageAccess(context: Context): Boolean {
+    /**
+     * Returns the system app-op mode for Usage Access. This is a special permission/app-op,
+     * not a normal runtime permission shown in the app's runtime-permission list.
+     */
+    fun usageAccessMode(context: Context): Int {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        return appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName
-        ) == AppOpsManager.MODE_ALLOWED
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+        } catch (_: RuntimeException) {
+            AppOpsManager.MODE_ERRORED
+        }
     }
+
+    fun hasUsageAccess(context: Context): Boolean =
+        usageAccessMode(context) == AppOpsManager.MODE_ALLOWED
 
     fun currentMillis(context: Context, mode: Int = WidgetPreferences.trackingMode(context)): Long {
         if (!hasUsageAccess(context)) return 0L

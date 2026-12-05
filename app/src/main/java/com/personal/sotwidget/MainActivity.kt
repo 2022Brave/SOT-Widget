@@ -18,6 +18,7 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var accessStatus: TextView
+    private lateinit var permissionDetails: TextView
     private lateinit var permissionButton: Button
     private lateinit var appInfoButton: Button
     private lateinit var sotValue: TextView
@@ -94,16 +95,22 @@ class MainActivity : Activity() {
 
         accessStatus = TextView(this).apply {
             textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.LTGRAY)
         }
         content.addView(accessStatus)
 
+        permissionDetails = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(145, 158, 170))
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        content.addView(permissionDetails)
+
         permissionButton = Button(this).apply {
-            text = "Grant Usage Access"
+            text = "Open Usage Access Settings"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                })
+                openSystemSettings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
         }
         content.addView(permissionButton, marginParams(top = 8, bottom = 6))
@@ -111,7 +118,7 @@ class MainActivity : Activity() {
         appInfoButton = Button(this).apply {
             text = "Open SOT Widget App Info"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                openSystemSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.parse("package:$packageName")
                 })
             }
@@ -119,7 +126,7 @@ class MainActivity : Activity() {
         content.addView(appInfoButton, marginParams(bottom = 8))
 
         content.addView(TextView(this).apply {
-            text = "If Usage Access is greyed out, Android may be blocking this sideloaded installation under Restricted Settings. Open App Info and look for Allow restricted settings. The app cannot grant this protected access by itself."
+            text = "Usage Access is a special app-op, not a normal Android runtime permission. If its switch is disabled, Android may be applying Restricted Settings to this installation. Only the system App Info screen can clear that restriction; SOT Widget cannot grant or bypass it. After changing the setting, return here and the status will refresh automatically."
             textSize = 11f
             setTextColor(Color.rgb(145, 158, 170))
             setPadding(0, dp(2), 0, dp(22))
@@ -291,13 +298,38 @@ class MainActivity : Activity() {
     }
 
     private fun refreshScreen() {
-        val allowed = SotCalculator.hasUsageAccess(this)
-        accessStatus.text = if (allowed) "●  Usage Access is enabled" else "○  Usage Access is required"
+        val mode = SotCalculator.usageAccessMode(this)
+        val allowed = mode == android.app.AppOpsManager.MODE_ALLOWED
+        accessStatus.text = if (allowed) "●  Usage Access: Granted" else "○  Usage Access: Not granted"
         accessStatus.setTextColor(if (allowed) Color.rgb(48, 213, 200) else Color.rgb(255, 183, 77))
+        permissionDetails.text = when (mode) {
+            android.app.AppOpsManager.MODE_IGNORED ->
+                "Android is currently ignoring Usage Access for this app."
+            android.app.AppOpsManager.MODE_ERRORED ->
+                "Android is denying Usage Access for this app."
+            android.app.AppOpsManager.MODE_DEFAULT ->
+                "Android has not enabled the Usage Access app-op for this app."
+            else -> if (allowed) "Android's Usage Access app-op is enabled. Screen-time tracking can read system interactive events."
+                else "Android returned app-op mode $mode. Open system settings to review access."
+        }
         permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
         appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
         refreshLiveValue()
         WidgetUpdater.refresh(this)
+    }
+
+    private fun openSystemSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            } catch (_: Exception) {
+                accessStatus.text = "Unable to open Android Settings"
+            }
+        }
     }
 
     private fun refreshLiveValue() {

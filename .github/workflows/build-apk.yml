@@ -2,7 +2,7 @@ name: Build SOT Widget APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/complete-sot-widget]
   pull_request:
     branches: [main]
   workflow_dispatch:

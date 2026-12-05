@@ -16,13 +16,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.USAGE_ACCESS_CONFIG" />
-            </intent-filter>
-            <meta-data
-                android:name="android.settings.metadata.USAGE_ACCESS_REASON"
-                android:value="@string/usage_access_reason" />
         </activity>
 
         <receiver
