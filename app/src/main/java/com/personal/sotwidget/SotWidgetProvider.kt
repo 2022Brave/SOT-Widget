@@ -46,7 +46,7 @@ class SotWidgetProvider : AppWidgetProvider() {
             val mode = WidgetPreferences.trackingMode(context)
             val sotMillis = if (hasAccess) SotCalculator.currentMillis(context, mode) else 0L
             val theme = WidgetPreferences.theme(context)
-            val palette = palette(theme)
+            val palette = palette(theme, WidgetPreferences.accent(context), WidgetPreferences.corner(context))
 
             widgetIds.forEach { widgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_sot).apply {
@@ -104,7 +104,31 @@ class SotWidgetProvider : AppWidgetProvider() {
             val subtitle: Int
         )
 
-        private fun palette(theme: Int): Palette = when (theme) {
+        private fun palette(theme: Int, accentChoice: Int, corner: Int): Palette {
+            val accent = when (accentChoice) {
+                WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
+                WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
+                WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
+                else -> Color.rgb(0, 217, 245)
+            }
+            val background = when (theme) {
+                WidgetPreferences.LIGHT -> when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_light_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_light_pill
+                    else -> R.drawable.bg_widget_light_rounded
+                }
+                WidgetPreferences.LIQUID_GLASS -> when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_liquid_glass_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_liquid_glass_pill
+                    else -> R.drawable.bg_widget_liquid_glass_rounded
+                }
+                else -> when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_amoled_pill
+                    else -> R.drawable.bg_widget_amoled_rounded
+                }
+            }
+            return when (theme) {
             WidgetPreferences.LIGHT -> Palette(
                 R.drawable.bg_widget_light,
                 Color.rgb(2, 132, 199),
