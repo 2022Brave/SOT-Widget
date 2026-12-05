@@ -103,7 +103,7 @@ class SotWidgetProvider : AppWidgetProvider() {
                     val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
                     val sinceLabel = if (mode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
                     setTextViewText(R.id.period_metric, sinceLabel + "  " + SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L))
-                    setImageViewBitmap(R.id.widget_ring, makeRingBitmap(palette.accent, (SotCalculator.todayMillis(context) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)))
+                    setImageViewBitmap(R.id.widget_ring, makeRingBitmap(palette.accent, (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)))
                     setTextViewText(R.id.widget_status, "●  Active")
                     setTextViewText(R.id.screen_on_label, SotCalculator.modeLabel(mode))
                     setTextViewText(
@@ -115,7 +115,7 @@ class SotWidgetProvider : AppWidgetProvider() {
                             else -> "Live while screen is on • Tap to refresh"
                         }
                     )
-                    setProgressBar(R.id.sot_progress, 480, (SotCalculator.todayMillis(context) / 60_000L).toInt().coerceIn(0, 480), false)
+                    setProgressBar(R.id.sot_progress, 480, (today / 60_000L).toInt().coerceIn(0, 480), false)
                     setColorStateList(R.id.sot_progress, "setProgressTintList", android.content.res.ColorStateList.valueOf(palette.accent))
                     val pillBackground = when (theme) {
                         WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
