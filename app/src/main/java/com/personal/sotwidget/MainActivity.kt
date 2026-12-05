@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var periodMetric: TextView
     private lateinit var activeDot: View
     private var activePulseAnimator: ObjectAnimator? = null
+    private var heroRotationAnimator: ObjectAnimator? = null
 
     private var cachedMode = -1
     private var cachedSotMillis = 0L
@@ -72,11 +73,14 @@ class MainActivity : Activity() {
         handler.removeCallbacks(liveTicker)
         handler.post(liveTicker)
         activePulseAnimator?.start()
+        heroRotationAnimator?.start()
+        if (::heroOrb.isInitialized) heroOrb.setProgress(currentDailyProgress(), true)
     }
 
     override fun onPause() {
         handler.removeCallbacks(liveTicker)
         activePulseAnimator?.cancel()
+        heroRotationAnimator?.cancel()
         super.onPause()
     }
 
@@ -231,9 +235,10 @@ class MainActivity : Activity() {
         heroText.addView(periodMetric)
         heroCard.addView(heroText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(heroCard, marginParams(top = 8, bottom = 22))
-        ObjectAnimator.ofFloat(heroOrb, View.ROTATION, 0f, 360f).apply {
-            duration = 22000L; repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator(); start()
+        heroRotationAnimator = ObjectAnimator.ofFloat(heroOrb, View.ROTATION, 0f, 360f).apply {
+            duration = 22000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
         }
         applyHeroTheme()
         activeDot = View(this).apply {
@@ -257,9 +262,12 @@ class MainActivity : Activity() {
                     103 -> WidgetPreferences.SINCE_FULL_CHARGE
                     else -> WidgetPreferences.SINCE_MIDNIGHT
                 }
+                android.transition.TransitionManager.beginDelayedTransition(content,
+                    android.transition.AutoTransition().apply { duration = 280L })
                 WidgetPreferences.setTrackingMode(this@MainActivity, mode)
                 cachedMode = -1
                 refreshScreen()
+                heroOrb.setProgress(currentDailyProgress(), true)
             }
         }
         listOf("Since midnight", "Since phone restart", "Since last full charge").forEachIndexed { index, label ->
@@ -289,6 +297,8 @@ class MainActivity : Activity() {
                     203 -> WidgetPreferences.LIQUID_GLASS
                     else -> WidgetPreferences.AMOLED
                 }
+                android.transition.TransitionManager.beginDelayedTransition(content,
+                    android.transition.AutoTransition().apply { duration = 240L })
                 WidgetPreferences.setTheme(this@MainActivity, selected)
                 applyHeroTheme()
                 WidgetUpdater.refresh(this@MainActivity)
@@ -316,6 +326,8 @@ class MainActivity : Activity() {
                     304 -> WidgetPreferences.ACCENT_AMBER
                     else -> WidgetPreferences.ACCENT_CYAN
                 }
+                android.transition.TransitionManager.beginDelayedTransition(content,
+                    android.transition.AutoTransition().apply { duration = 240L })
                 WidgetPreferences.setAccent(this@MainActivity, accent)
                 applyHeroTheme()
                 heroOrb.setProgress(currentDailyProgress(), true)
@@ -372,6 +384,11 @@ class MainActivity : Activity() {
         themeGroup.check(201 + WidgetPreferences.theme(this))
         accentGroup.check(301 + WidgetPreferences.accent(this))
         cornerGroup.check(401 + WidgetPreferences.corner(this))
+        addTactileFeedback(permissionButton)
+        addTactileFeedback(appInfoButton)
+        listOf(trackingGroup, themeGroup, accentGroup, cornerGroup).forEach { group ->
+            for (index in 0 until group.childCount) addTactileFeedback(group.getChildAt(index))
+        }
         refreshScreen()
     }
 
@@ -435,6 +452,19 @@ class MainActivity : Activity() {
         heroOrb.setAccent(accentColor())
     }
 
+    private fun addTactileFeedback(view: View) {
+        view.setOnTouchListener { target, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    target.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    target.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator()).start()
+            }
+            false
+        }
+    }
+
     private fun sectionLabel(value: String) = TextView(this).apply {
         text = value
         textSize = 10f
@@ -496,6 +526,7 @@ class MainActivity : Activity() {
             WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(liveValue)
         if (minuteBucket != lastAnimatedMinute) {
             lastAnimatedMinute = minuteBucket
+            heroOrb.setProgress(currentDailyProgress(), true)
             if (android.provider.Settings.Global.getFloat(
                     contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
                 ) > 0f) {
@@ -513,7 +544,6 @@ class MainActivity : Activity() {
         val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
             else SotCalculator.formattedTime(if (allowed) SotCalculator.currentMillis(this, sinceMode) else 0L)
         periodMetric.text = "$sinceLabel  $sinceValue"
-        heroOrb.setProgress(currentDailyProgress(), false)
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
             WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
