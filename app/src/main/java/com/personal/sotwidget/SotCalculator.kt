@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import java.util.Calendar
 
 object SotCalculator {
@@ -18,43 +19,54 @@ object SotCalculator {
         ) == AppOpsManager.MODE_ALLOWED
     }
 
-    fun todayMillis(context: Context): Long {
+    fun currentMillis(context: Context, mode: Int = WidgetPreferences.trackingMode(context)): Long {
         if (!hasUsageAccess(context)) return 0L
-
         val now = System.currentTimeMillis()
-        val midnightCalendar = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        val start = when (mode) {
+            WidgetPreferences.SINCE_RESTART -> now - SystemClock.elapsedRealtime()
+            WidgetPreferences.SINCE_FULL_CHARGE -> {
+                val recorded = WidgetPreferences.lastFullCharge(context)
+                if (recorded > 0L) recorded else return 0L
+            }
+            else -> midnight(now)
         }
-        val midnight = midnightCalendar.timeInMillis
-        val lookbackStart = midnight - 12L * 60L * 60L * 1000L
+        return calculateBetween(context, start, now)
+    }
 
+    fun todayMillis(context: Context): Long = currentMillis(context, WidgetPreferences.SINCE_MIDNIGHT)
+
+    private fun midnight(now: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun calculateBetween(context: Context, start: Long, now: Long): Long {
+        if (start >= now) return 0L
         val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val events = usageManager.queryEvents(lookbackStart, now)
+        val events = usageManager.queryEvents(start, now)
         val event = UsageEvents.Event()
 
-        var isInteractive = false
+        var interactive = false
         var interactiveSince = 0L
         var total = 0L
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val timestamp = event.timeStamp
             when (event.eventType) {
                 UsageEvents.Event.SCREEN_INTERACTIVE -> {
-                    if (!isInteractive) {
-                        isInteractive = true
-                        interactiveSince = timestamp
+                    if (!interactive) {
+                        interactive = true
+                        interactiveSince = event.timeStamp
                     }
                 }
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                    if (isInteractive) {
-                        val clippedStart = maxOf(interactiveSince, midnight)
-                        if (timestamp > clippedStart) total += timestamp - clippedStart
-                        isInteractive = false
+                    if (interactive) {
+                        val clippedStart = maxOf(interactiveSince, start)
+                        if (event.timeStamp > clippedStart) total += event.timeStamp - clippedStart
+                        interactive = false
                         interactiveSince = 0L
                     }
                 }
@@ -62,12 +74,17 @@ object SotCalculator {
         }
 
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (isInteractive && powerManager.isInteractive) {
-            val clippedStart = maxOf(interactiveSince, midnight)
+        if (interactive && powerManager.isInteractive) {
+            val clippedStart = maxOf(interactiveSince, start)
             if (now > clippedStart) total += now - clippedStart
         }
-
         return total.coerceAtLeast(0L)
+    }
+
+    fun modeLabel(mode: Int): String = when (mode) {
+        WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
+        WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE FULL CHARGE"
+        else -> "TODAY • SINCE MIDNIGHT"
     }
 
     fun formattedTime(milliseconds: Long): String {
