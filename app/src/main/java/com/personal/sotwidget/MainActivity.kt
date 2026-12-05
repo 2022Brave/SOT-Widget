@@ -19,6 +19,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var accessStatus: TextView
     private lateinit var permissionButton: Button
+    private lateinit var appInfoButton: Button
     private lateinit var sotValue: TextView
     private lateinit var modeDescription: TextView
     private lateinit var themeGroup: RadioGroup
@@ -105,7 +106,24 @@ class MainActivity : Activity() {
                 })
             }
         }
-        content.addView(permissionButton, marginParams(top = 8, bottom = 24))
+        content.addView(permissionButton, marginParams(top = 8, bottom = 6))
+
+        appInfoButton = Button(this).apply {
+            text = "Open SOT Widget App Info"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            }
+        }
+        content.addView(appInfoButton, marginParams(bottom = 8))
+
+        content.addView(TextView(this).apply {
+            text = "If Usage Access is greyed out, Android may be blocking this sideloaded installation under Restricted Settings. Open App Info and look for Allow restricted settings. The app cannot grant this protected access by itself."
+            textSize = 11f
+            setTextColor(Color.rgb(145, 158, 170))
+            setPadding(0, dp(2), 0, dp(22))
+        })
 
         content.addView(sectionLabel("CURRENT SCREEN-ON TIME"))
         sotValue = TextView(this).apply {
@@ -277,6 +295,7 @@ class MainActivity : Activity() {
         accessStatus.text = if (allowed) "●  Usage Access is enabled" else "○  Usage Access is required"
         accessStatus.setTextColor(if (allowed) Color.rgb(48, 213, 200) else Color.rgb(255, 183, 77))
         permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
+        appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
         refreshLiveValue()
         WidgetUpdater.refresh(this)
     }
