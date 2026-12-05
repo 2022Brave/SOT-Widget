@@ -7,6 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.SystemClock
 import android.widget.RemoteViews
 
@@ -42,13 +46,17 @@ class SotWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH || intent.action == Intent.ACTION_USER_PRESENT) {
+        if (intent.action == ACTION_CYCLE_MODE) {
+            WidgetPreferences.setTrackingMode(context, (WidgetPreferences.trackingMode(context) + 1) % 3)
+            WidgetUpdater.refresh(context)
+        } else if (intent.action == ACTION_REFRESH || intent.action == Intent.ACTION_USER_PRESENT) {
             WidgetUpdater.refresh(context)
         }
     }
 
     companion object {
         const val ACTION_REFRESH = "com.personal.sotwidget.ACTION_REFRESH"
+        const val ACTION_CYCLE_MODE = "com.personal.sotwidget.ACTION_CYCLE_MODE"
 
         fun updateWidgets(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
             ChargeTracker.recordIfFullAndPlugged(context)
@@ -72,16 +80,24 @@ class SotWidgetProvider : AppWidgetProvider() {
                     setTextColor(R.id.time_value, palette.text)
                     setTextColor(R.id.screen_on_label, palette.accent)
                     setTextColor(R.id.widget_subtitle, palette.subtitle)
-                    if (hasAccess && !(mode == WidgetPreferences.SINCE_FULL_CHARGE &&
-                            WidgetPreferences.lastFullCharge(context) == 0L)) {
-                        val chronometerBase = SystemClock.elapsedRealtime() - sotMillis
-                        setChronometer(R.id.time_value, chronometerBase, "%s", true)
+                    val missingChargeAnchor = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
+                    if (hasAccess && !missingChargeAnchor) {
+                        setViewVisibility(R.id.time_value, android.view.View.VISIBLE)
+                        setViewVisibility(R.id.time_placeholder, android.view.View.GONE)
+                        setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sotMillis, "%s", true)
                     } else {
-                        setTextViewText(
-                            R.id.time_value,
-                            if (!hasAccess) "Access needed" else "—"
-                        )
+                        setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
+                        setViewVisibility(R.id.time_value, android.view.View.GONE)
+                        setViewVisibility(R.id.time_placeholder, android.view.View.VISIBLE)
+                        setTextViewText(R.id.time_placeholder, if (!hasAccess) "Access needed" else "—")
                     }
+                    val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
+                    setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
+                    val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
+                    val sinceLabel = if (mode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
+                    setTextViewText(R.id.period_metric, sinceLabel + "  " + SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L))
+                    setImageViewBitmap(R.id.widget_ring, makeRingBitmap(palette.accent, (sotMillis / 86400000f).coerceIn(0f, 1f)))
+                    setTextViewText(R.id.widget_status, "●  Active")
                     setTextViewText(R.id.screen_on_label, SotCalculator.modeLabel(mode))
                     setTextViewText(
                         R.id.widget_subtitle,
@@ -92,12 +108,10 @@ class SotWidgetProvider : AppWidgetProvider() {
                             else -> "Live while screen is on • Tap to refresh"
                         }
                     )
-                    setProgressBar(
-                        R.id.sot_progress,
-                        360,
-                        (sotMillis / 60_000L).toInt().coerceIn(0, 360),
-                        false
-                    )
+                    setProgressBar(R.id.sot_progress, 360, (sotMillis / 60_000L).toInt().coerceIn(0, 360), false)
+                    val cycleIntent = Intent(context, SotWidgetProvider::class.java).apply { action = ACTION_CYCLE_MODE }
+                    val cyclePending = PendingIntent.getBroadcast(context, widgetId + 10000, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
 
                     val refreshIntent = Intent(context, SotWidgetProvider::class.java).apply {
                         action = ACTION_REFRESH
@@ -110,9 +124,23 @@ class SotWidgetProvider : AppWidgetProvider() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+                    setOnClickPendingIntent(R.id.widget_refresh, pendingIntent)
                 }
                 manager.updateAppWidget(widgetId, views)
             }
+        }
+
+        private fun makeRingBitmap(accent: Int, progress: Float): Bitmap {
+            val size = 192
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val stroke = 13f
+            val bounds = RectF(stroke, stroke, size - stroke, size - stroke)
+            val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; color = 0x33FFFFFF }
+            val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND; color = accent }
+            canvas.drawArc(bounds, 0f, 360f, false, track)
+            canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
+            return bitmap
         }
 
         private data class Palette(

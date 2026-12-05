@@ -1,75 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_amoled"
-    android:clickable="true"
-    android:focusable="true"
-    android:padding="18dp">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/screen_on_label"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="TODAY • SINCE MIDNIGHT"
-                android:textColor="#00D9F5"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.14" />
-
-            <TextView
-                android:id="@+id/widget_subtitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:text="LIVE"
-                android:textColor="#AAB4BE"
-                android:textSize="9sp" />
-        </LinearLayout>
-
-        <Chronometer
-            android:id="@+id/time_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="0:00"
-            android:textColor="#FFFFFF"
-            android:textSize="34sp"
-            android:textStyle="bold"
-            android:fontFamily="sans"
-            android:format="%s" />
-
-        <ProgressBar
-            android:id="@+id/sot_progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="7dp"
-            android:layout_marginTop="14dp"
-            android:max="360"
-            android:progress="0"
-            android:progressDrawable="@drawable/progress_sot" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="SCREEN-ON TIME"
-            android:textColor="#82909E"
-            android:textSize="9sp"
-            android:letterSpacing="0.16" />
-    </LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_widget_amoled_rounded"
+ android:padding="14dp" android:clickable="true" android:focusable="true">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="2dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+   <TextView android:layout_width="18dp" android:layout_height="18dp" android:gravity="center" android:text="◉" android:textColor="#00D9F5" android:textSize="15sp"/>
+   <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="SOT Widget" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="12sp" android:paddingStart="6dp" android:maxLines="1" android:ellipsize="end"/>
+   <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="● Active" android:textColor="#22C55E" android:textSize="10sp" android:maxLines="1" android:ellipsize="end"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+   <ImageView android:id="@+id/widget_ring" android:layout_width="64dp" android:layout_height="64dp" android:contentDescription="Screen time progress"/>
+   <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="12dp">
+    <TextView android:id="@+id/screen_on_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TODAY" android:textColor="#00D9F5" android:textSize="9sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+    <Chronometer android:id="@+id/time_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="00:00:00" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" android:fontFamily="sans" android:format="%s"/>
+    <TextView android:id="@+id/time_placeholder" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" android:visibility="gone"/>
+    <TextView android:id="@+id/today_metric" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Today  00:00:00" android:textColor="#AAB4BE" android:textSize="9sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/period_metric" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Since charge  00:00:00" android:textColor="#AAB4BE" android:textSize="9sp" android:maxLines="1" android:ellipsize="end"/>
+   </LinearLayout>
+  </LinearLayout>
+  <ProgressBar android:id="@+id/sot_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:max="360" android:progress="0" android:progressTint="#00D9F5" android:progressBackgroundTint="#333333"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="end" android:paddingTop="5dp">
+   <TextView android:id="@+id/widget_cycle" android:layout_width="wrap_content" android:layout_height="28dp" android:gravity="center" android:paddingHorizontal="12dp" android:background="#1C1C1E" android:text="Period ↻" android:textColor="#FFFFFF" android:textSize="10sp"/>
+   <TextView android:id="@+id/widget_refresh" android:layout_width="wrap_content" android:layout_height="28dp" android:layout_marginStart="8dp" android:gravity="center" android:paddingHorizontal="12dp" android:background="#1C1C1E" android:text="Refresh ↻" android:textColor="#FFFFFF" android:textSize="10sp"/>
+  </LinearLayout>
+  <TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent" android:layout_height="1dp" android:visibility="gone"/>
+ </LinearLayout>
 </FrameLayout>
