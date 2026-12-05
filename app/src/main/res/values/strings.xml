@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SOT Widget</string>
+    <string name="widget_description">Live screen-on time tracker with selectable tracking periods</string>
+    <string name="usage_access_reason">SOT Widget reads Android screen-interactive events to calculate total screen-on time and usage trends. It does not read message content, passwords, or personal content inside other apps.</string>
+</resources>
