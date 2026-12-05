@@ -7,6 +7,7 @@ object WidgetPreferences {
     const val KEY_THEME = "widget_theme"
     const val KEY_TRACKING_MODE = "tracking_mode"
     const val KEY_LAST_FULL_CHARGE = "last_full_charge"
+    const val KEY_CHARGE_SESSION_RECORDED = "charge_session_recorded"
 
     const val AMOLED = 0
     const val LIGHT = 1
@@ -16,38 +17,36 @@ object WidgetPreferences {
     const val SINCE_RESTART = 1
     const val SINCE_FULL_CHARGE = 2
 
-    fun theme(context: Context): Int =
+    private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .getInt(KEY_THEME, AMOLED)
-            .coerceIn(AMOLED, LIQUID_GLASS)
+
+    fun theme(context: Context): Int =
+        prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
 
     fun setTheme(context: Context, theme: Int) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_THEME, theme.coerceIn(AMOLED, LIQUID_GLASS))
-            .apply()
+        prefs(context).edit().putInt(KEY_THEME, theme.coerceIn(AMOLED, LIQUID_GLASS)).apply()
     }
 
     fun trackingMode(context: Context): Int =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .getInt(KEY_TRACKING_MODE, SINCE_MIDNIGHT)
+        prefs(context).getInt(KEY_TRACKING_MODE, SINCE_MIDNIGHT)
             .coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)
 
     fun setTrackingMode(context: Context, mode: Int) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit()
+        prefs(context).edit()
             .putInt(KEY_TRACKING_MODE, mode.coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE))
             .apply()
     }
 
-    fun lastFullCharge(context: Context): Long =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .getLong(KEY_LAST_FULL_CHARGE, 0L)
+    fun lastFullCharge(context: Context): Long = prefs(context).getLong(KEY_LAST_FULL_CHARGE, 0L)
 
     fun setLastFullCharge(context: Context, timestamp: Long) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_LAST_FULL_CHARGE, timestamp)
-            .apply()
+        prefs(context).edit().putLong(KEY_LAST_FULL_CHARGE, timestamp).apply()
+    }
+
+    fun chargeSessionRecorded(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CHARGE_SESSION_RECORDED, false)
+
+    fun setChargeSessionRecorded(context: Context, recorded: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CHARGE_SESSION_RECORDED, recorded).apply()
     }
 }
