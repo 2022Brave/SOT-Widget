@@ -9,11 +9,11 @@
    <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="● Active" android:textColor="#22C55E" android:textSize="10sp" android:maxLines="1" android:ellipsize="end"/>
   </LinearLayout>
   <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
-   <ImageView android:id="@+id/widget_ring" android:layout_width="64dp" android:layout_height="64dp" android:contentDescription="Screen time progress"/>
+   <ImageView android:id="@+id/widget_ring" android:layout_width="76dp" android:layout_height="76dp" android:contentDescription="Screen time progress"/>
    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="12dp">
     <TextView android:id="@+id/screen_on_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TODAY" android:textColor="#00D9F5" android:textSize="9sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
     <Chronometer android:id="@+id/time_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="00:00:00" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" android:fontFamily="sans" android:format="%s"/>
-    <TextView android:id="@+id/time_placeholder" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" android:visibility="gone"/>
+    <TextView android:id="@+id/time_placeholder" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" android:visibility="gone"/>
     <TextView android:id="@+id/today_metric" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Today  00:00:00" android:textColor="#AAB4BE" android:textSize="9sp" android:maxLines="1" android:ellipsize="end"/>
     <TextView android:id="@+id/period_metric" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Since charge  00:00:00" android:textColor="#AAB4BE" android:textSize="9sp" android:maxLines="1" android:ellipsize="end"/>
    </LinearLayout>
