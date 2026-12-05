@@ -178,6 +178,57 @@ class MainActivity : Activity() {
         }
         content.addView(themeGroup)
 
+        content.addView(sectionLabel("ACCENT COLOUR"))
+        val accentGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setOnCheckedChangeListener { _, id ->
+                val accent = when (id) {
+                    302 -> WidgetPreferences.ACCENT_EMERALD
+                    303 -> WidgetPreferences.ACCENT_VIOLET
+                    304 -> WidgetPreferences.ACCENT_AMBER
+                    else -> WidgetPreferences.ACCENT_CYAN
+                }
+                WidgetPreferences.setAccent(this@MainActivity, accent)
+                WidgetUpdater.refresh(this@MainActivity)
+            }
+        }
+        listOf("Electric Cyan", "Emerald", "Violet", "Amber").forEachIndexed { index, label ->
+            accentGroup.addView(RadioButton(this).apply {
+                id = 301 + index
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        }
+        content.addView(accentGroup)
+
+        content.addView(sectionLabel("WIDGET CORNERS"))
+        val cornerGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setOnCheckedChangeListener { _, id ->
+                val corner = when (id) {
+                    401 -> WidgetPreferences.CORNER_SOFT
+                    403 -> WidgetPreferences.CORNER_PILL
+                    else -> WidgetPreferences.CORNER_ROUNDED
+                }
+                WidgetPreferences.setCorner(this@MainActivity, corner)
+                WidgetUpdater.refresh(this@MainActivity)
+            }
+        }
+        listOf("Soft", "Rounded", "Pill").forEachIndexed { index, label ->
+            cornerGroup.addView(RadioButton(this).apply {
+                id = 401 + index
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        }
+        content.addView(cornerGroup)
+
         content.addView(TextView(this).apply {
             text = "SOT Widget reads Android's system screen-interactive events. No always-on foreground service is used."
             textSize = 11f
@@ -188,6 +239,8 @@ class MainActivity : Activity() {
         setContentView(scroll)
         trackingGroup.check(101 + WidgetPreferences.trackingMode(this))
         themeGroup.check(201 + WidgetPreferences.theme(this))
+        accentGroup.check(301 + WidgetPreferences.accent(this))
+        cornerGroup.check(401 + WidgetPreferences.corner(this))
         refreshScreen()
     }
 
