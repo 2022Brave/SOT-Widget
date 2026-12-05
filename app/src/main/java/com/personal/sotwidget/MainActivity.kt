@@ -30,6 +30,12 @@ class MainActivity : Activity() {
     private lateinit var modeDescription: TextView
     private lateinit var themeGroup: RadioGroup
     private lateinit var trackingGroup: RadioGroup
+    private lateinit var heroCard: LinearLayout
+    private lateinit var heroOrb: HeroProgressView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroStatus: TextView
+    private lateinit var todayMetric: TextView
+    private lateinit var periodMetric: TextView
 
     private var cachedMode = -1
     private var cachedSotMillis = 0L
@@ -160,7 +166,7 @@ class MainActivity : Activity() {
         content.addView(modeDescription)
         content.removeView(sotValue)
         content.removeView(modeDescription)
-        val heroCard = LinearLayout(this).apply {
+        heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
@@ -170,24 +176,50 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.rgb(31, 31, 31))
             }
         }
-        val heroOrb = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(236,72,153), Color.rgb(139,92,246), Color.rgb(249,115,22))
-            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
+        heroOrb = HeroProgressView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(68), dp(68))
+            setAccent(accentColor())
+            setProgress((SotCalculator.todayMillis(this@MainActivity) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f), false)
         }
         heroCard.addView(heroOrb)
         val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0) }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroTitle = TextView(this).apply {
+            text = "SOT Widget"
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+        headerRow.addView(heroTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        heroStatus = TextView(this).apply {
+            text = "● Active"
+            textSize = 10f
+            setTextColor(Color.rgb(34, 197, 94))
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(0x2216A34A)
+            }
+        }
+        headerRow.addView(heroStatus)
+        heroText.addView(headerRow)
         heroText.addView(sectionLabel("LIVE SCREEN-ON TIME"))
         heroText.addView(sotValue)
         heroText.addView(modeDescription)
+        todayMetric = metricText("Today  00:00:00")
+        periodMetric = metricText("Since charge  00:00:00")
+        heroText.addView(todayMetric)
+        heroText.addView(periodMetric)
         heroCard.addView(heroText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(heroCard, marginParams(top = 8, bottom = 22))
         ObjectAnimator.ofFloat(heroOrb, View.ROTATION, 0f, 360f).apply {
             duration = 22000L; repeatCount = ValueAnimator.INFINITE
             interpolator = android.view.animation.LinearInterpolator(); start()
         }
+        applyHeroTheme()
         val active = View(this).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -242,6 +274,7 @@ class MainActivity : Activity() {
                     else -> WidgetPreferences.AMOLED
                 }
                 WidgetPreferences.setTheme(this@MainActivity, selected)
+                applyHeroTheme()
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
@@ -268,6 +301,8 @@ class MainActivity : Activity() {
                     else -> WidgetPreferences.ACCENT_CYAN
                 }
                 WidgetPreferences.setAccent(this@MainActivity, accent)
+                applyHeroTheme()
+                heroOrb.animateProgress(currentDailyProgress(), true)
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
@@ -342,6 +377,47 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun metricText(value: String) = TextView(this).apply {
+        text = value
+        textSize = 10f
+        setTextColor(Color.rgb(170, 180, 190))
+        setPadding(0, dp(2), 0, 0)
+    }
+
+    private fun currentDailyProgress(): Float =
+        (SotCalculator.todayMillis(this) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)
+
+    private fun accentColor(): Int = when (WidgetPreferences.accent(this)) {
+        WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
+        WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
+        WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
+        else -> Color.rgb(0, 217, 245)
+    }
+
+    private fun applyHeroTheme() {
+        val theme = WidgetPreferences.theme(this)
+        val light = theme == WidgetPreferences.LIGHT
+        val glass = theme == WidgetPreferences.LIQUID_GLASS
+        val bg = if (light) Color.WHITE else if (glass) Color.rgb(27, 38, 49) else Color.BLACK
+        val border = if (light) Color.rgb(226, 232, 240) else if (glass) 0x66FFFFFF else Color.rgb(31, 31, 31)
+        heroCard.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            if (glass) intArrayOf(0xCC334155.toInt(), 0xAA111827.toInt()) else intArrayOf(bg, bg)
+        ).apply {
+            cornerRadius = dp(30).toFloat()
+            setStroke(dp(1), border)
+        }
+        val primary = if (light) Color.rgb(15, 23, 42) else Color.WHITE
+        val secondary = if (light) Color.rgb(71, 85, 105) else Color.rgb(170, 180, 190)
+        heroTitle.setTextColor(primary)
+        heroStatus.setTextColor(Color.rgb(34, 197, 94))
+        sotValue.setTextColor(primary)
+        modeDescription.setTextColor(secondary)
+        todayMetric.setTextColor(secondary)
+        periodMetric.setTextColor(secondary)
+        heroOrb.setAccent(accentColor())
+    }
+
     private fun sectionLabel(value: String) = TextView(this).apply {
         text = value
         textSize = 10f
@@ -414,6 +490,13 @@ class MainActivity : Activity() {
                     .setDuration(220L).start()
             }
         }
+        todayMetric.text = "Today  " + SotCalculator.formattedTime(if (allowed) SotCalculator.todayMillis(this) else 0L)
+        val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
+        val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
+        val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
+            else SotCalculator.formattedTime(if (allowed) SotCalculator.currentMillis(this, sinceMode) else 0L)
+        periodMetric.text = "$sinceLabel  $sinceValue"
+        heroOrb.animateProgress(currentDailyProgress(), false)
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
             WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
@@ -433,4 +516,60 @@ class MainActivity : Activity() {
         }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}
+
+class HeroProgressView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f * density
+        color = 0x33222222
+    }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var progress = 0f
+    private var accent = Color.CYAN
+    private var animator: ValueAnimator? = null
+
+    fun setAccent(color: Int) {
+        accent = color
+        arc.color = color
+        arc.setShadowLayer(9f * density, 0f, 0f, color)
+        invalidate()
+    }
+
+    fun setProgress(value: Float, animate: Boolean) {
+        val target = value.coerceIn(0f, 1f)
+        animator?.cancel()
+        if (!animate) {
+            progress = target
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(progress, target).apply {
+            duration = 650L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val pad = 7f * density
+        val rect = RectF(pad, pad, width - pad, height - pad)
+        canvas.drawArc(rect, 0f, 360f, false, track)
+        canvas.drawArc(rect, -90f, 360f * progress, false, arc)
+        val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            alpha = 30
+        }
+        canvas.drawCircle(width / 2f, height / 2f, width.coerceAtMost(height) * 0.27f, centerPaint)
+    }
 }
