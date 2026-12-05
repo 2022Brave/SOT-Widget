@@ -1,0 +1,166 @@
+package com.personal.sotwidget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.SweepGradient
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
+
+object SotWidgetRenderer {
+    enum class Kind { COMPACT, RING, CARD }
+
+    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind) {
+        ChargeTracker.recordIfFullAndPlugged(context)
+        val hasAccess = SotCalculator.hasUsageAccess(context)
+        val mode = WidgetPreferences.trackingMode(context)
+        val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
+        val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
+        val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
+        val accent = accentColor(WidgetPreferences.accent(context))
+        val theme = WidgetPreferences.theme(context)
+        val colors = palette(theme, accent)
+        val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+
+        ids.forEach { id ->
+            val views = RemoteViews(context.packageName, layout)
+            views.setInt(R.id.widget_root, "setBackgroundResource", backgroundFor(theme, WidgetPreferences.corner(context), kind))
+            views.setTextColor(R.id.period_label, colors.accent)
+            views.setTextColor(R.id.time_value, colors.primary)
+            views.setTextColor(R.id.time_placeholder, colors.primary)
+            if (kind == Kind.COMPACT) views.setTextColor(R.id.accent_dot, accent)
+
+            if (!hasAccess || missingCharge) {
+                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
+                views.setViewVisibility(R.id.time_value, View.GONE)
+                views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
+                views.setTextViewText(R.id.time_placeholder, if (!hasAccess) "Access needed" else "—")
+            } else {
+                views.setViewVisibility(R.id.time_value, View.VISIBLE)
+                views.setViewVisibility(R.id.time_placeholder, View.GONE)
+                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sot, "%s", interactive)
+            }
+
+            views.setTextViewText(R.id.period_label, SotCalculator.modeLabel(mode).uppercase())
+            if (kind == Kind.CARD) {
+                views.setTextColor(R.id.widget_title, colors.primary)
+                views.setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
+                views.setTextColor(R.id.today_metric, colors.secondary)
+                views.setTextColor(R.id.period_metric, colors.secondary)
+                val pill = when (theme) {
+                    WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
+                    WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
+                    else -> R.drawable.bg_widget_pill_amoled
+                }
+                views.setInt(R.id.widget_status, "setBackgroundResource", pill)
+                views.setInt(R.id.widget_cycle, "setBackgroundResource", pill)
+                views.setInt(R.id.widget_refresh, "setBackgroundResource", pill)
+                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
+                val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since Boot" else "Since Charge"
+                val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L) "—"
+                    else SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
+                views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
+                views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
+
+                val cycle = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+                val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
+                val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
+                val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
+            }
+
+            val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
+            if (kind != Kind.COMPACT) views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+
+            val open = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_root, openPending)
+            manager.updateAppWidget(id, views)
+        }
+    }
+
+    private data class Palette(val accent: Int, val primary: Int, val secondary: Int)
+    private fun palette(theme: Int, accent: Int) = when (theme) {
+        WidgetPreferences.LIGHT -> Palette(accent, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
+        WidgetPreferences.LIQUID_GLASS -> Palette(accent, Color.WHITE, Color.rgb(235, 242, 248))
+        else -> Palette(accent, Color.WHITE, Color.rgb(170, 180, 190))
+    }
+
+    private fun backgroundFor(theme: Int, corner: Int, kind: Kind): Int {
+        if (kind == Kind.COMPACT) return when (theme) {
+            WidgetPreferences.LIGHT -> R.drawable.bg_widget_light_pill
+            WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_liquid_glass_pill
+            else -> R.drawable.bg_widget_amoled_pill
+        }
+        return when (theme) {
+            WidgetPreferences.LIGHT -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_light_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_light_pill
+                else -> R.drawable.bg_widget_light_rounded
+            }
+            WidgetPreferences.LIQUID_GLASS -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_liquid_glass_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_liquid_glass_pill
+                else -> R.drawable.bg_widget_liquid_glass_rounded
+            }
+            else -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_amoled_pill
+                else -> R.drawable.bg_widget_amoled_rounded
+            }
+        }
+    }
+
+    private fun accentColor(choice: Int): Int = when (choice) {
+        WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
+        WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
+        WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
+        else -> Color.rgb(0, 217, 245)
+    }
+
+    private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
+        val size = 384
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val stroke = 22f
+        val inset = stroke / 2f + 8f
+        val bounds = RectF(inset, inset, size - inset, size - inset)
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            color = if (theme == WidgetPreferences.LIGHT) 0x22334155 else 0x33FFFFFF
+        }
+        val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+            shader = SweepGradient(size / 2f, size / 2f,
+                intArrayOf(blend(accent, Color.WHITE, 0.28f), accent, blend(accent, Color.BLACK, 0.3f), blend(accent, Color.WHITE, 0.28f)),
+                floatArrayOf(0f, 0.36f, 0.72f, 1f))
+            setShadowLayer(18f, 0f, 0f, accent)
+        }
+        canvas.drawArc(bounds, 0f, 360f, false, track)
+        canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
+        return bitmap
+    }
+
+    private fun blend(a: Int, b: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+            (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
+        )
+    }
+}
