@@ -109,6 +109,15 @@ class SotWidgetProvider : AppWidgetProvider() {
                         }
                     )
                     setProgressBar(R.id.sot_progress, 360, (sotMillis / 60_000L).toInt().coerceIn(0, 360), false)
+                    android.widget.RemoteViews::class.java.getMethod("setColorStateList", Int::class.javaPrimitiveType, String::class.java, android.content.res.ColorStateList::class.java)
+                        .invoke(this, R.id.sot_progress, "setProgressTintList", android.content.res.ColorStateList.valueOf(palette.accent))
+                    val pillColor = if (theme == WidgetPreferences.LIGHT) Color.rgb(226,232,240) else if (theme == WidgetPreferences.LIQUID_GLASS) 0x33FFFFFF else Color.rgb(28,28,30)
+                    setInt(R.id.widget_cycle, "setBackgroundColor", pillColor)
+                    setInt(R.id.widget_refresh, "setBackgroundColor", pillColor)
+                    if (theme == WidgetPreferences.LIGHT) {
+                        setTextColor(R.id.widget_cycle, Color.rgb(15,23,42))
+                        setTextColor(R.id.widget_refresh, Color.rgb(15,23,42))
+                    }
                     val cycleIntent = Intent(context, SotWidgetProvider::class.java).apply { action = ACTION_CYCLE_MODE }
                     val cyclePending = PendingIntent.getBroadcast(context, widgetId + 10000, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     setOnClickPendingIntent(R.id.widget_cycle, cyclePending)

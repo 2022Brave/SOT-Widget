@@ -9,6 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.Gravity
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.widget.Button
@@ -155,6 +158,47 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(26))
         }
         content.addView(modeDescription)
+        content.removeView(sotValue)
+        content.removeView(modeDescription)
+        val heroCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(8, 10, 14))
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), Color.rgb(31, 31, 31))
+            }
+        }
+        val heroOrb = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(236,72,153), Color.rgb(139,92,246), Color.rgb(249,115,22))
+            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
+        }
+        heroCard.addView(heroOrb)
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0) }
+        heroText.addView(sectionLabel("LIVE SCREEN-ON TIME"))
+        heroText.addView(sotValue)
+        heroText.addView(modeDescription)
+        heroCard.addView(heroText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(heroCard, marginParams(top = 8, bottom = 22))
+        ObjectAnimator.ofFloat(heroOrb, View.ROTATION, 0f, 360f).apply {
+            duration = 22000L; repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator(); start()
+        }
+        val active = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.rgb(34,197,94))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7))
+        }
+        heroText.addView(active, 0)
+        ObjectAnimator.ofFloat(active, View.ALPHA, 0.35f, 1f).apply {
+            duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start()
+        }
 
         content.addView(sectionLabel("TRACKING PERIOD"))
         trackingGroup = RadioGroup(this).apply {
