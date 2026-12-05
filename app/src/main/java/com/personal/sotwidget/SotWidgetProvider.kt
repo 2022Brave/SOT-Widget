@@ -78,8 +78,14 @@ class SotWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, layout).apply {
                     setInt(R.id.widget_root, "setBackgroundResource", palette.background)
                     setTextColor(R.id.time_value, palette.text)
+                    setTextColor(R.id.time_placeholder, palette.text)
                     setTextColor(R.id.screen_on_label, palette.accent)
                     setTextColor(R.id.widget_subtitle, palette.subtitle)
+                    setTextColor(R.id.today_metric, palette.subtitle)
+                    setTextColor(R.id.period_metric, palette.subtitle)
+                    setTextColor(R.id.widget_cycle, palette.text)
+                    setTextColor(R.id.widget_refresh, palette.text)
+                    setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
                     val missingChargeAnchor = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
                     if (hasAccess && !missingChargeAnchor) {
                         setViewVisibility(R.id.time_value, android.view.View.VISIBLE)
@@ -96,7 +102,7 @@ class SotWidgetProvider : AppWidgetProvider() {
                     val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
                     val sinceLabel = if (mode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
                     setTextViewText(R.id.period_metric, sinceLabel + "  " + SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L))
-                    setImageViewBitmap(R.id.widget_ring, makeRingBitmap(palette.accent, (sotMillis / 86400000f).coerceIn(0f, 1f)))
+                    setImageViewBitmap(R.id.widget_ring, makeRingBitmap(palette.accent, (SotCalculator.todayMillis(context) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)))
                     setTextViewText(R.id.widget_status, "●  Active")
                     setTextViewText(R.id.screen_on_label, SotCalculator.modeLabel(mode))
                     setTextViewText(
@@ -108,14 +114,14 @@ class SotWidgetProvider : AppWidgetProvider() {
                             else -> "Live while screen is on • Tap to refresh"
                         }
                     )
-                    setProgressBar(R.id.sot_progress, 360, (sotMillis / 60_000L).toInt().coerceIn(0, 360), false)
+                    setProgressBar(R.id.sot_progress, 480, (SotCalculator.todayMillis(context) / 60_000L).toInt().coerceIn(0, 480), false)
                     setColorStateList(R.id.sot_progress, "setProgressTintList", android.content.res.ColorStateList.valueOf(palette.accent))
                     val pillColor = if (theme == WidgetPreferences.LIGHT) Color.rgb(226,232,240) else if (theme == WidgetPreferences.LIQUID_GLASS) 0x33FFFFFF else Color.rgb(28,28,30)
                     setInt(R.id.widget_cycle, "setBackgroundColor", pillColor)
                     setInt(R.id.widget_refresh, "setBackgroundColor", pillColor)
                     if (theme == WidgetPreferences.LIGHT) {
-                        setTextColor(R.id.widget_cycle, Color.rgb(15,23,42))
-                        setTextColor(R.id.widget_refresh, Color.rgb(15,23,42))
+                        setTextColor(R.id.widget_cycle, Color.rgb(15, 23, 42))
+                        setTextColor(R.id.widget_refresh, Color.rgb(15, 23, 42))
                     }
                     val cycleIntent = Intent(context, SotWidgetProvider::class.java).apply { action = ACTION_CYCLE_MODE }
                     val cyclePending = PendingIntent.getBroadcast(context, widgetId + 10000, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
