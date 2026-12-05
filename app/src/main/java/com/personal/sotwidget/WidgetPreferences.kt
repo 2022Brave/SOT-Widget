@@ -8,10 +8,21 @@ object WidgetPreferences {
     const val KEY_TRACKING_MODE = "tracking_mode"
     const val KEY_LAST_FULL_CHARGE = "last_full_charge"
     const val KEY_CHARGE_SESSION_RECORDED = "charge_session_recorded"
+    const val KEY_ACCENT = "widget_accent"
+    const val KEY_CORNER = "widget_corner"
 
     const val AMOLED = 0
     const val LIGHT = 1
     const val LIQUID_GLASS = 2
+
+    const val ACCENT_CYAN = 0
+    const val ACCENT_EMERALD = 1
+    const val ACCENT_VIOLET = 2
+    const val ACCENT_AMBER = 3
+
+    const val CORNER_SOFT = 0
+    const val CORNER_ROUNDED = 1
+    const val CORNER_PILL = 2
 
     const val SINCE_MIDNIGHT = 0
     const val SINCE_RESTART = 1
@@ -26,6 +37,14 @@ object WidgetPreferences {
     fun setTheme(context: Context, theme: Int) {
         prefs(context).edit().putInt(KEY_THEME, theme.coerceIn(AMOLED, LIQUID_GLASS)).apply()
     }
+
+    fun accent(context: Context): Int = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)
+
+    fun setAccent(context: Context, accent: Int) { prefs(context).edit().putInt(KEY_ACCENT, accent.coerceIn(ACCENT_CYAN, ACCENT_AMBER)).apply() }
+
+    fun corner(context: Context): Int = prefs(context).getInt(KEY_CORNER, CORNER_ROUNDED).coerceIn(CORNER_SOFT, CORNER_PILL)
+
+    fun setCorner(context: Context, corner: Int) { prefs(context).edit().putInt(KEY_CORNER, corner.coerceIn(CORNER_SOFT, CORNER_PILL)).apply() }
 
     fun trackingMode(context: Context): Int =
         prefs(context).getInt(KEY_TRACKING_MODE, SINCE_MIDNIGHT)
