@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -24,6 +23,10 @@ class MainActivity : Activity() {
     private lateinit var modeDescription: TextView
     private lateinit var themeGroup: RadioGroup
     private lateinit var trackingGroup: RadioGroup
+
+    private var cachedMode = -1
+    private var cachedSotMillis = 0L
+    private var lastReconcileAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val liveTicker = object : Runnable {
@@ -42,6 +45,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         ChargeTracker.recordIfFullAndPlugged(this)
+        cachedMode = -1
         if (::accessStatus.isInitialized) refreshScreen()
         handler.removeCallbacks(liveTicker)
         handler.post(liveTicker)
@@ -127,6 +131,7 @@ class MainActivity : Activity() {
                     else -> WidgetPreferences.SINCE_MIDNIGHT
                 }
                 WidgetPreferences.setTrackingMode(this@MainActivity, mode)
+                cachedMode = -1
                 refreshScreen()
             }
         }
@@ -142,7 +147,7 @@ class MainActivity : Activity() {
         }
         content.addView(trackingGroup)
         content.addView(TextView(this).apply {
-            text = "Full-charge tracking starts when the phone is connected to power at 100%. The timestamp is refreshed opportunistically while the widget is active."
+            text = "Full-charge tracking starts when the phone is connected to power at 100%. The app checks periodically while a widget is installed."
             textSize = 11f
             setTextColor(Color.rgb(125, 137, 149))
             setPadding(dp(2), dp(2), 0, dp(22))
@@ -206,13 +211,21 @@ class MainActivity : Activity() {
     private fun refreshLiveValue() {
         if (!::sotValue.isInitialized) return
         val mode = WidgetPreferences.trackingMode(this)
+        val now = System.currentTimeMillis()
         val allowed = SotCalculator.hasUsageAccess(this)
-        val value = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
+
+        if (mode != cachedMode || now - lastReconcileAt >= 30_000L) {
+            cachedSotMillis = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
+            cachedMode = mode
+            lastReconcileAt = now
+        }
+        val liveValue = if (allowed) cachedSotMillis + (now - lastReconcileAt).coerceAtLeast(0L) else 0L
+
         sotValue.animate().cancel()
-        sotValue.alpha = 0.78f
+        sotValue.alpha = 0.82f
         sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
-            WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(value)
-        sotValue.animate().alpha(1f).setDuration(180L).start()
+            WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(liveValue)
+        sotValue.animate().alpha(1f).setDuration(160L).start()
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
             WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
