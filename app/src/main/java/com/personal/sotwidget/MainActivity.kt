@@ -3,6 +3,10 @@ package com.personal.sotwidget
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -302,7 +306,7 @@ class MainActivity : Activity() {
                 }
                 WidgetPreferences.setAccent(this@MainActivity, accent)
                 applyHeroTheme()
-                heroOrb.animateProgress(currentDailyProgress(), true)
+                heroOrb.setProgress(currentDailyProgress(), true)
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
@@ -496,7 +500,7 @@ class MainActivity : Activity() {
         val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
             else SotCalculator.formattedTime(if (allowed) SotCalculator.currentMillis(this, sinceMode) else 0L)
         periodMetric.text = "$sinceLabel  $sinceValue"
-        heroOrb.animateProgress(currentDailyProgress(), false)
+        heroOrb.setProgress(currentDailyProgress(), false)
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
             WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
