@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_amoled"
+    android:clickable="true"
+    android:focusable="true"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/screen_on_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="TODAY • SINCE MIDNIGHT"
+                android:textColor="#00D9F5"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.12" />
+
+            <TextView
+                android:id="@+id/widget_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="Live while screen is on"
+                android:textColor="#AAB4BE"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end|center_vertical"
+            android:orientation="vertical">
+
+            <Chronometer
+                android:id="@+id/time_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0:00"
+                android:textColor="#FFFFFF"
+                android:textSize="27sp"
+                android:textStyle="bold"
+                android:fontFamily="sans"
+                android:format="%s" />
+
+            <ProgressBar
+                android:id="@+id/sot_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="132dp"
+                android:layout_height="5dp"
+                android:layout_marginTop="9dp"
+                android:max="360"
+                android:progress="0"
+                android:progressDrawable="@drawable/progress_sot" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

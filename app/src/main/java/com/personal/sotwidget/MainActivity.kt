@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private var cachedMode = -1
     private var cachedSotMillis = 0L
     private var lastReconcileAt = 0L
+    private var lastAnimatedMinute = Long.MIN_VALUE
 
     private val handler = Handler(Looper.getMainLooper())
     private val liveTicker = object : Runnable {
@@ -237,11 +238,30 @@ class MainActivity : Activity() {
         })
 
         setContentView(scroll)
+        animateContent(content)
         trackingGroup.check(101 + WidgetPreferences.trackingMode(this))
         themeGroup.check(201 + WidgetPreferences.theme(this))
         accentGroup.check(301 + WidgetPreferences.accent(this))
         cornerGroup.check(401 + WidgetPreferences.corner(this))
         refreshScreen()
+    }
+
+    private fun animateContent(container: LinearLayout) {
+        val animationsEnabled = android.provider.Settings.Global.getFloat(
+            contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) > 0f
+        if (!animationsEnabled) return
+        for (index in 0 until container.childCount) {
+            val child = container.getChildAt(index)
+            child.alpha = 0f
+            child.translationY = dp(10).toFloat()
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay((index * 28L).coerceAtMost(420L))
+                .setDuration(300L)
+                .start()
+        }
     }
 
     private fun sectionLabel(value: String) = TextView(this).apply {
@@ -274,11 +294,22 @@ class MainActivity : Activity() {
         }
         val liveValue = if (allowed) cachedSotMillis + (now - lastReconcileAt).coerceAtLeast(0L) else 0L
 
-        sotValue.animate().cancel()
-        sotValue.alpha = 0.82f
+        val minuteBucket = liveValue / 60_000L
         sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
             WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(liveValue)
-        sotValue.animate().alpha(1f).setDuration(160L).start()
+        if (minuteBucket != lastAnimatedMinute) {
+            lastAnimatedMinute = minuteBucket
+            if (android.provider.Settings.Global.getFloat(
+                    contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+                ) > 0f) {
+                sotValue.animate().cancel()
+                sotValue.scaleX = 0.985f
+                sotValue.scaleY = 0.985f
+                sotValue.alpha = 0.82f
+                sotValue.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(220L).start()
+            }
+        }
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
             WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)

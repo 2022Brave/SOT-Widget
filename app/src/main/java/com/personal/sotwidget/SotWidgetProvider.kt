@@ -49,7 +49,15 @@ class SotWidgetProvider : AppWidgetProvider() {
             val palette = palette(theme, WidgetPreferences.accent(context), WidgetPreferences.corner(context))
 
             widgetIds.forEach { widgetId ->
-                val views = RemoteViews(context.packageName, R.layout.widget_sot).apply {
+                val options = manager.getAppWidgetOptions(widgetId)
+                val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                val layout = when {
+                    minWidth >= 250 && minHeight >= 150 -> R.layout.widget_sot_dashboard
+                    minWidth >= 250 -> R.layout.widget_sot_wide
+                    else -> R.layout.widget_sot
+                }
+                val views = RemoteViews(context.packageName, layout).apply {
                     setInt(R.id.widget_root, "setBackgroundResource", palette.background)
                     setTextColor(R.id.time_value, palette.text)
                     setTextColor(R.id.screen_on_label, palette.accent)
