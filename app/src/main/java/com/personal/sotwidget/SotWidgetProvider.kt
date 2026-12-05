@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.SystemClock
 import android.widget.RemoteViews
 
 class SotWidgetProvider : AppWidgetProvider() {
@@ -31,7 +32,7 @@ class SotWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
+        if (intent.action == ACTION_REFRESH || intent.action == Intent.ACTION_USER_PRESENT) {
             WidgetUpdater.refresh(context)
         }
     }
@@ -39,14 +40,11 @@ class SotWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "com.personal.sotwidget.ACTION_REFRESH"
 
-        fun updateWidgets(
-            context: Context,
-            manager: AppWidgetManager,
-            widgetIds: IntArray
-        ) {
+        fun updateWidgets(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
+            ChargeTracker.recordIfFullAndPlugged(context)
             val hasAccess = SotCalculator.hasUsageAccess(context)
-            val sotMillis = if (hasAccess) SotCalculator.todayMillis(context) else 0L
-            val minutes = (sotMillis / 60_000L).toInt()
+            val mode = WidgetPreferences.trackingMode(context)
+            val sotMillis = if (hasAccess) SotCalculator.currentMillis(context, mode) else 0L
             val theme = WidgetPreferences.theme(context)
             val palette = palette(theme)
 
@@ -56,12 +54,32 @@ class SotWidgetProvider : AppWidgetProvider() {
                     setTextColor(R.id.time_value, palette.text)
                     setTextColor(R.id.screen_on_label, palette.accent)
                     setTextColor(R.id.widget_subtitle, palette.subtitle)
-                    setTextViewText(R.id.time_value, SotCalculator.formattedTime(sotMillis))
+                    if (hasAccess && !(mode == WidgetPreferences.SINCE_FULL_CHARGE &&
+                            WidgetPreferences.lastFullCharge(context) == 0L)) {
+                        val chronometerBase = SystemClock.elapsedRealtime() - sotMillis
+                        setChronometer(R.id.time_value, chronometerBase, "%s", true)
+                    } else {
+                        setTextViewText(
+                            R.id.time_value,
+                            if (!hasAccess) "Access needed" else "—"
+                        )
+                    }
+                    setTextViewText(R.id.screen_on_label, SotCalculator.modeLabel(mode))
                     setTextViewText(
                         R.id.widget_subtitle,
-                        if (hasAccess) "Auto-updates • Tap to refresh" else "Open app to grant access"
+                        when {
+                            !hasAccess -> "Open app to grant Usage Access"
+                            mode == WidgetPreferences.SINCE_FULL_CHARGE &&
+                                WidgetPreferences.lastFullCharge(context) == 0L -> "Connect at 100% to start tracking"
+                            else -> "Live while screen is on • Tap to refresh"
+                        }
                     )
-                    setProgressBar(R.id.sot_progress, 360, minutes.coerceIn(0, 360), false)
+                    setProgressBar(
+                        R.id.sot_progress,
+                        360,
+                        (sotMillis / 60_000L).toInt().coerceIn(0, 360),
+                        false
+                    )
 
                     val refreshIntent = Intent(context, SotWidgetProvider::class.java).apply {
                         action = ACTION_REFRESH
@@ -83,8 +101,7 @@ class SotWidgetProvider : AppWidgetProvider() {
             val background: Int,
             val accent: Int,
             val text: Int,
-            val subtitle: Int,
-            val track: Int
+            val subtitle: Int
         )
 
         private fun palette(theme: Int): Palette = when (theme) {
@@ -92,22 +109,19 @@ class SotWidgetProvider : AppWidgetProvider() {
                 R.drawable.bg_widget_light,
                 Color.rgb(2, 132, 199),
                 Color.rgb(15, 23, 42),
-                Color.rgb(71, 85, 105),
-                Color.rgb(226, 232, 240)
+                Color.rgb(71, 85, 105)
             )
             WidgetPreferences.LIQUID_GLASS -> Palette(
                 R.drawable.bg_widget_liquid_glass,
                 Color.rgb(48, 213, 200),
                 Color.WHITE,
-                Color.rgb(225, 245, 245),
-                Color.argb(75, 255, 255, 255)
+                Color.rgb(225, 245, 245)
             )
             else -> Palette(
                 R.drawable.bg_widget_amoled,
                 Color.rgb(0, 217, 245),
                 Color.WHITE,
-                Color.rgb(170, 180, 190),
-                Color.rgb(45, 45, 45)
+                Color.rgb(170, 180, 190)
             )
         }
     }
