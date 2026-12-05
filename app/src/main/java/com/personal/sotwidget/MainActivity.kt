@@ -40,6 +40,8 @@ class MainActivity : Activity() {
     private lateinit var heroStatus: TextView
     private lateinit var todayMetric: TextView
     private lateinit var periodMetric: TextView
+    private lateinit var activeDot: View
+    private var activePulseAnimator: ObjectAnimator? = null
 
     private var cachedMode = -1
     private var cachedSotMillis = 0L
@@ -68,10 +70,12 @@ class MainActivity : Activity() {
         if (::accessStatus.isInitialized) refreshScreen()
         handler.removeCallbacks(liveTicker)
         handler.post(liveTicker)
+        activePulseAnimator?.start()
     }
 
     override fun onPause() {
         handler.removeCallbacks(liveTicker)
+        activePulseAnimator?.cancel()
         super.onPause()
     }
 
@@ -224,16 +228,16 @@ class MainActivity : Activity() {
             interpolator = android.view.animation.LinearInterpolator(); start()
         }
         applyHeroTheme()
-        val active = View(this).apply {
+        activeDot = View(this).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.rgb(34,197,94))
             }
             layoutParams = LinearLayout.LayoutParams(dp(7), dp(7))
         }
-        heroText.addView(active, 0)
-        ObjectAnimator.ofFloat(active, View.ALPHA, 0.35f, 1f).apply {
-            duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start()
+        heroText.addView(activeDot, 0)
+        activePulseAnimator = ObjectAnimator.ofFloat(activeDot, View.ALPHA, 0.35f, 1f).apply {
+            duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
         }
 
         content.addView(sectionLabel("TRACKING PERIOD"))
