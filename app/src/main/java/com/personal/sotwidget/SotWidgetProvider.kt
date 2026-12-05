@@ -116,9 +116,13 @@ class SotWidgetProvider : AppWidgetProvider() {
                     )
                     setProgressBar(R.id.sot_progress, 480, (SotCalculator.todayMillis(context) / 60_000L).toInt().coerceIn(0, 480), false)
                     setColorStateList(R.id.sot_progress, "setProgressTintList", android.content.res.ColorStateList.valueOf(palette.accent))
-                    val pillColor = if (theme == WidgetPreferences.LIGHT) Color.rgb(226,232,240) else if (theme == WidgetPreferences.LIQUID_GLASS) 0x33FFFFFF else Color.rgb(28,28,30)
-                    setInt(R.id.widget_cycle, "setBackgroundColor", pillColor)
-                    setInt(R.id.widget_refresh, "setBackgroundColor", pillColor)
+                    val pillBackground = when (theme) {
+                        WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
+                        WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
+                        else -> R.drawable.bg_widget_pill_amoled
+                    }
+                    setInt(R.id.widget_cycle, "setBackgroundResource", pillBackground)
+                    setInt(R.id.widget_refresh, "setBackgroundResource", pillBackground)
                     if (theme == WidgetPreferences.LIGHT) {
                         setTextColor(R.id.widget_cycle, Color.rgb(15, 23, 42))
                         setTextColor(R.id.widget_refresh, Color.rgb(15, 23, 42))
