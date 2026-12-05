@@ -1,6 +1,6 @@
 # SOT Widget
 
-A lightweight Android 15+ home-screen widget that measures daily screen-on time from Android's system interactive events.
+A lightweight Android 15+ screen-on-time tracker and resizable home-screen widget.
 
 ## Requirements
 
@@ -12,29 +12,35 @@ A lightweight Android 15+ home-screen widget that measures daily screen-on time 
 
 ## Build
 
-No Gradle Wrapper is required:
+No Gradle Wrapper is included:
 
 ```bash
 gradle assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
-
-The GitHub Actions workflow builds on pushes to `main` and supports manual dispatch. It uploads the APK as the `SOT-Widget-APK` artifact.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads it as the `SOT-Widget-APK` artifact.
 
 ## First launch
 
 1. Install and open **SOT Widget**.
-2. Tap **Grant Usage Access** and enable access for SOT Widget in Android Settings.
-3. Add the SOT Widget home-screen widget.
-4. Select AMOLED Dark, Light Mode, or Liquid Glass Transparent in the app.
+2. Grant Usage Access in Android Settings.
+3. Add the resizable SOT Widget to the home screen.
+4. Choose a tracking period and widget appearance in the app.
 
-Usage Access is required for the screen interactive event history. Android does not grant it automatically.
+## Tracking periods
 
-## Measurement
+- **Since midnight:** screen-on time from local midnight.
+- **Since restart:** screen-on time from the current device boot.
+- **Since full charge:** screen-on time since the most recently recorded 100% charge while connected to power.
 
-The calculator reads `SCREEN_INTERACTIVE` and `SCREEN_NON_INTERACTIVE` events from `UsageStatsManager.queryEvents()`, querying from 12 hours before local midnight to the current time. It clips sessions to today's midnight boundary and uses `PowerManager.isInteractive` to include an active session.
+Usage Access is required to read Android's screen-interactive event history. The full-charge marker is recorded when the app or its scheduled widget refresh observes a full battery while plugged in. OEM background restrictions and a short charge/unplug cycle can delay or prevent detection, so this mode should be treated as best-effort rather than a hardware battery log.
 
-## Background behavior
+## Live behaviour
 
-There are no foreground services, background services, or screen-on broadcast receivers. A unique WorkManager periodic task refreshes the widget every 15 minutes while a widget is installed. Tapping the widget requests an immediate refresh.
+The app's counter refreshes every second while it is visible. The widget uses Android's native Chronometer view to advance the displayed duration while the screen is on, then reconciles its value when the user unlocks the device, taps the widget, or a scheduled refresh runs.
+
+Android controls home-screen widget sizing and grid increments. The widget can be resized from the launcher; visual shape and additional responsive layouts are being expanded in subsequent development steps.
+
+## Battery and background behaviour
+
+No always-on foreground service is used. WorkManager refreshes the widget every 15 minutes while a widget is installed. A boot receiver restores refresh scheduling, and power connection events help initialise full-charge tracking. Actual scheduling can be deferred by Android and OEM battery policies, including One UI and ColorOS.
