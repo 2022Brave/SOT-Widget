@@ -7,10 +7,11 @@ import android.os.BatteryManager
 
 object ChargeTracker {
     /**
-     * Records a full-charge timestamp when Android reports a full battery while
-     * connected to power. Called on plug-in, app resume and scheduled refresh.
+     * A full-charge time is captured once per plug-in session. The periodic worker
+     * catches the transition to 100% even if the app process is not in the foreground.
      */
     fun recordIfFullAndPlugged(context: Context) {
+        if (WidgetPreferences.chargeSessionRecorded(context)) return
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
         val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
@@ -18,13 +19,14 @@ object ChargeTracker {
         val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val isFull = status == BatteryManager.BATTERY_STATUS_FULL ||
             (scale > 0 && level >= scale)
+
         if (plugged != 0 && isFull) {
-            val previous = WidgetPreferences.lastFullCharge(context)
-            val now = System.currentTimeMillis()
-            // Avoid replacing the timestamp on every refresh while the phone stays plugged in.
-            if (previous == 0L || now - previous > 30L * 60L * 1000L) {
-                WidgetPreferences.setLastFullCharge(context, now)
-            }
+            WidgetPreferences.setLastFullCharge(context, System.currentTimeMillis())
+            WidgetPreferences.setChargeSessionRecorded(context, true)
         }
+    }
+
+    fun onPowerDisconnected(context: Context) {
+        WidgetPreferences.setChargeSessionRecorded(context, false)
     }
 }
