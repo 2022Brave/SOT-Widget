@@ -5,46 +5,81 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var accessStatus: TextView
+    private lateinit var permissionButton: Button
     private lateinit var sotValue: TextView
+    private lateinit var modeDescription: TextView
     private lateinit var themeGroup: RadioGroup
+    private lateinit var trackingGroup: RadioGroup
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val liveTicker = object : Runnable {
+        override fun run() {
+            if (::sotValue.isInitialized) refreshLiveValue()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestHighestRefreshRate()
         buildScreen()
     }
 
     override fun onResume() {
         super.onResume()
+        ChargeTracker.recordIfFullAndPlugged(this)
         if (::accessStatus.isInitialized) refreshScreen()
+        handler.removeCallbacks(liveTicker)
+        handler.post(liveTicker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(liveTicker)
+        super.onPause()
+    }
+
+    private fun requestHighestRefreshRate() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val maxRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
+            val attributes = window.attributes
+            attributes.preferredRefreshRate = maxRate
+            window.attributes = attributes
+        }
     }
 
     private fun buildScreen() {
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(36), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(5, 7, 10))
+            setPadding(dp(24), dp(30), dp(24), dp(28))
+            setBackgroundColor(Color.rgb(0, 0, 0))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
 
-        root.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "SOT WIDGET"
             textSize = 12f
-            letterSpacing = 0.18f
+            letterSpacing = 0.22f
             setTextColor(Color.rgb(0, 217, 245))
         })
-
-        root.addView(TextView(this).apply {
-            text = "Your screen time.\nNo guesswork."
+        content.addView(TextView(this).apply {
+            text = "Your screen time.\nEvery second, accounted for."
             textSize = 29f
             setTextColor(Color.WHITE)
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -55,9 +90,9 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(Color.LTGRAY)
         }
-        root.addView(accessStatus)
+        content.addView(accessStatus)
 
-        val permissionButton = Button(this).apply {
+        permissionButton = Button(this).apply {
             text = "Grant Usage Access"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
@@ -65,76 +100,126 @@ class MainActivity : Activity() {
                 })
             }
         }
-        root.addView(permissionButton, marginParams(top = 12, bottom = 26))
+        content.addView(permissionButton, marginParams(top = 8, bottom = 24))
 
-        root.addView(TextView(this).apply {
-            text = "TODAY'S SCREEN-ON TIME"
-            textSize = 11f
-            letterSpacing = 0.12f
-            setTextColor(Color.rgb(145, 158, 170))
-        })
-
+        content.addView(sectionLabel("CURRENT SCREEN-ON TIME"))
         sotValue = TextView(this).apply {
-            textSize = 34f
+            textSize = 38f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, dp(28))
+            setPadding(0, dp(7), 0, dp(2))
         }
-        root.addView(sotValue)
-
-        root.addView(TextView(this).apply {
-            text = "WIDGET APPEARANCE"
-            textSize = 11f
-            letterSpacing = 0.12f
+        content.addView(sotValue)
+        modeDescription = TextView(this).apply {
+            textSize = 12f
             setTextColor(Color.rgb(145, 158, 170))
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(26))
+        }
+        content.addView(modeDescription)
+
+        content.addView(sectionLabel("TRACKING PERIOD"))
+        trackingGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setOnCheckedChangeListener { _, checkedId ->
+                val mode = when (checkedId) {
+                    102 -> WidgetPreferences.SINCE_RESTART
+                    103 -> WidgetPreferences.SINCE_FULL_CHARGE
+                    else -> WidgetPreferences.SINCE_MIDNIGHT
+                }
+                WidgetPreferences.setTrackingMode(this@MainActivity, mode)
+                refreshScreen()
+            }
+        }
+        listOf("Since midnight", "Since phone restart", "Since last full charge").forEachIndexed { index, label ->
+            trackingGroup.addView(RadioButton(this).apply {
+                id = 101 + index
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        }
+        content.addView(trackingGroup)
+        content.addView(TextView(this).apply {
+            text = "Full-charge tracking starts when the phone is connected to power at 100%. The timestamp is refreshed opportunistically while the widget is active."
+            textSize = 11f
+            setTextColor(Color.rgb(125, 137, 149))
+            setPadding(dp(2), dp(2), 0, dp(22))
         })
 
+        content.addView(sectionLabel("WIDGET APPEARANCE"))
         themeGroup = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
             setOnCheckedChangeListener { _, checkedId ->
                 val selected = when (checkedId) {
-                    2 -> WidgetPreferences.LIGHT
-                    3 -> WidgetPreferences.LIQUID_GLASS
+                    202 -> WidgetPreferences.LIGHT
+                    203 -> WidgetPreferences.LIQUID_GLASS
                     else -> WidgetPreferences.AMOLED
                 }
                 WidgetPreferences.setTheme(this@MainActivity, selected)
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
-
-        listOf("AMOLED Dark", "Light Mode", "Liquid Glass Transparent").forEachIndexed { index, label ->
+        listOf("Obsidian AMOLED", "Light", "Liquid Glass").forEachIndexed { index, label ->
             themeGroup.addView(RadioButton(this).apply {
-                id = index + 1
+                id = 201 + index
                 text = label
-                textSize = 15f
+                textSize = 14f
                 setTextColor(Color.WHITE)
                 buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                setPadding(0, dp(5), 0, dp(5))
+                setPadding(0, dp(4), 0, dp(4))
             })
         }
-        root.addView(themeGroup)
+        content.addView(themeGroup)
 
-        root.addView(TextView(this).apply {
-            text = "The widget uses Android Usage Access to read screen interactive events. No service runs in the background."
-            textSize = 12f
+        content.addView(TextView(this).apply {
+            text = "SOT Widget reads Android's system screen-interactive events. No always-on foreground service is used."
+            textSize = 11f
             setTextColor(Color.rgb(125, 137, 149))
-            setPadding(0, dp(28), 0, 0)
+            setPadding(0, dp(24), 0, 0)
         })
 
-        setContentView(root)
-        themeGroup.check(WidgetPreferences.theme(this) + 1)
+        setContentView(scroll)
+        trackingGroup.check(101 + WidgetPreferences.trackingMode(this))
+        themeGroup.check(201 + WidgetPreferences.theme(this))
         refreshScreen()
+    }
+
+    private fun sectionLabel(value: String) = TextView(this).apply {
+        text = value
+        textSize = 10f
+        letterSpacing = 0.14f
+        setTextColor(Color.rgb(145, 158, 170))
+        setPadding(0, 0, 0, dp(5))
     }
 
     private fun refreshScreen() {
         val allowed = SotCalculator.hasUsageAccess(this)
-        accessStatus.text = if (allowed) "●  Usage Access is enabled" else "○  Usage Access is not enabled"
+        accessStatus.text = if (allowed) "●  Usage Access is enabled" else "○  Usage Access is required"
         accessStatus.setTextColor(if (allowed) Color.rgb(48, 213, 200) else Color.rgb(255, 183, 77))
-        sotValue.text = SotCalculator.formattedTime(
-            if (allowed) SotCalculator.todayMillis(this) else 0L
-        )
+        permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
+        refreshLiveValue()
         WidgetUpdater.refresh(this)
+    }
+
+    private fun refreshLiveValue() {
+        if (!::sotValue.isInitialized) return
+        val mode = WidgetPreferences.trackingMode(this)
+        val allowed = SotCalculator.hasUsageAccess(this)
+        val value = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
+        sotValue.animate().cancel()
+        sotValue.alpha = 0.78f
+        sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
+            WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(value)
+        sotValue.animate().alpha(1f).setDuration(180L).start()
+        modeDescription.text = when (mode) {
+            WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
+            WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
+                "Connect the phone to power at 100% to begin this period"
+            else "Time accumulated since the last recorded full charge"
+            else -> "Live total since 12:00 AM"
+        }
     }
 
     private fun marginParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
