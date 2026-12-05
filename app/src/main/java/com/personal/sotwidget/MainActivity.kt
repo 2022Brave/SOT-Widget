@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var heroCard: LinearLayout
     private lateinit var heroOrb: HeroProgressView
     private lateinit var heroTitle: TextView
+    private lateinit var heroLabel: TextView
     private lateinit var heroStatus: TextView
     private lateinit var todayMetric: TextView
     private lateinit var periodMetric: TextView
@@ -201,6 +202,12 @@ class MainActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
         }
+        val heroIcon = android.widget.ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        }
+        headerRow.addView(heroIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
+        heroTitle.setPadding(dp(7), 0, 0, 0)
         headerRow.addView(heroTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         heroStatus = TextView(this).apply {
             text = "● Active"
@@ -214,7 +221,8 @@ class MainActivity : Activity() {
         }
         headerRow.addView(heroStatus)
         heroText.addView(headerRow)
-        heroText.addView(sectionLabel("LIVE SCREEN-ON TIME"))
+        heroLabel = sectionLabel("LIVE SCREEN-ON TIME")
+        heroText.addView(heroLabel)
         heroText.addView(sotValue)
         heroText.addView(modeDescription)
         todayMetric = metricText("Today  00:00:00")
@@ -418,6 +426,7 @@ class MainActivity : Activity() {
         val primary = if (light) Color.rgb(15, 23, 42) else Color.WHITE
         val secondary = if (light) Color.rgb(71, 85, 105) else Color.rgb(170, 180, 190)
         heroTitle.setTextColor(primary)
+        heroLabel.setTextColor(secondary)
         heroStatus.setTextColor(Color.rgb(34, 197, 94))
         sotValue.setTextColor(primary)
         modeDescription.setTextColor(secondary)

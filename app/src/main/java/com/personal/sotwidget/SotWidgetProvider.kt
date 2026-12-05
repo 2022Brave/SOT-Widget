@@ -77,6 +77,7 @@ class SotWidgetProvider : AppWidgetProvider() {
                 }
                 val views = RemoteViews(context.packageName, layout).apply {
                     setInt(R.id.widget_root, "setBackgroundResource", palette.background)
+                    setTextColor(R.id.widget_title, palette.text)
                     setTextColor(R.id.time_value, palette.text)
                     setTextColor(R.id.time_placeholder, palette.text)
                     setTextColor(R.id.screen_on_label, palette.accent)
