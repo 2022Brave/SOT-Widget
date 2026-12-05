@@ -129,24 +129,16 @@ class SotWidgetProvider : AppWidgetProvider() {
                 }
             }
             return when (theme) {
-            WidgetPreferences.LIGHT -> Palette(
-                R.drawable.bg_widget_light,
-                Color.rgb(2, 132, 199),
-                Color.rgb(15, 23, 42),
-                Color.rgb(71, 85, 105)
-            )
-            WidgetPreferences.LIQUID_GLASS -> Palette(
-                R.drawable.bg_widget_liquid_glass,
-                Color.rgb(48, 213, 200),
-                Color.WHITE,
-                Color.rgb(225, 245, 245)
-            )
-            else -> Palette(
-                R.drawable.bg_widget_amoled,
-                Color.rgb(0, 217, 245),
-                Color.WHITE,
-                Color.rgb(170, 180, 190)
-            )
+                WidgetPreferences.LIGHT -> Palette(
+                    background, accent, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105)
+                )
+                WidgetPreferences.LIQUID_GLASS -> Palette(
+                    background, accent, Color.WHITE, Color.rgb(225, 245, 245)
+                )
+                else -> Palette(
+                    background, accent, Color.WHITE, Color.rgb(170, 180, 190)
+                )
+            }
         }
     }
 }
