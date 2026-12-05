@@ -10,6 +10,8 @@ import android.os.SystemClock
 import java.util.Calendar
 
 object SotCalculator {
+    private const val SESSION_LOOKBACK = 12L * 60L * 60L * 1000L
+
     fun hasUsageAccess(context: Context): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         return appOps.checkOpNoThrow(
@@ -46,7 +48,9 @@ object SotCalculator {
     private fun calculateBetween(context: Context, start: Long, now: Long): Long {
         if (start >= now) return 0L
         val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val events = usageManager.queryEvents(start, now)
+        // Look back to discover whether the screen session was already active at the selected boundary.
+        val queryStart = (start - SESSION_LOOKBACK).coerceAtLeast(0L)
+        val events = usageManager.queryEvents(queryStart, now)
         val event = UsageEvents.Event()
 
         var interactive = false
