@@ -42,6 +42,18 @@ class MainActivity : Activity() {
     private lateinit var todayMetric: TextView
     private lateinit var periodMetric: TextView
     private lateinit var activeDot: View
+    private lateinit var updateStatus: TextView
+    private lateinit var updateNotes: TextView
+    private lateinit var updateButton: Button
+    private lateinit var updateProgress: android.widget.ProgressBar
+    private var latestRelease: AppRelease? = null
+    private var activeDownloadId: Long = -1L
+    private val updateProgressRunnable = object : Runnable {
+        override fun run() {
+            refreshUpdateProgress()
+            if (activeDownloadId > 0L) handler.postDelayed(this, 650L)
+        }
+    }
     private var activePulseAnimator: ObjectAnimator? = null
     private var heroRotationAnimator: ObjectAnimator? = null
 
@@ -84,10 +96,12 @@ class MainActivity : Activity() {
         activePulseAnimator?.start()
         heroRotationAnimator?.start()
         if (::heroOrb.isInitialized) heroOrb.setProgress(currentDailyProgress(), true)
+        if (::updateStatus.isInitialized) restoreUpdateState()
     }
 
     override fun onPause() {
         handler.removeCallbacks(liveTicker)
+        handler.removeCallbacks(updateProgressRunnable)
         activePulseAnimator?.cancel()
         heroRotationAnimator?.cancel()
         super.onPause()
@@ -384,6 +398,51 @@ class MainActivity : Activity() {
         content.addView(cornerGroup, marginParams(bottom = 18))
         styleOptionGroup(cornerGroup)
 
+        content.addView(sectionLabel("APP UPDATES"))
+        val updateCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF0B0E13.toInt())
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), 0xFF202630.toInt())
+            }
+        }
+        updateStatus = TextView(this).apply {
+            text = "Checking for updates…"
+            textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+        updateNotes = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(145, 158, 170))
+            setPadding(0, dp(7), 0, dp(8))
+            visibility = View.GONE
+        }
+        updateProgress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+        }
+        updateButton = Button(this).apply {
+            text = "Check for updates"
+            setOnClickListener {
+                val id = UpdateManager.savedDownloadId(this@MainActivity)
+                val state = if (id > 0L) UpdateManager.downloadState(this@MainActivity, id) else null
+                when {
+                    state?.status == android.app.DownloadManager.STATUS_SUCCESSFUL -> installDownloadedUpdate(id)
+                    latestRelease != null -> startUpdateDownload()
+                    else -> checkForUpdates(true)
+                }
+            }
+        }
+        updateCard.addView(updateStatus)
+        updateCard.addView(updateNotes)
+        updateCard.addView(updateProgress)
+        updateCard.addView(updateButton, marginParams(top = 8))
+        content.addView(updateCard, marginParams(top = 4, bottom = 20))
+
         content.addView(TextView(this).apply {
             text = "SOT Widget reads Android's system screen-interactive events. No always-on foreground service is used."
             textSize = 11f
@@ -399,10 +458,179 @@ class MainActivity : Activity() {
         cornerGroup.check(401 + WidgetPreferences.corner(this))
         addTactileFeedback(permissionButton)
         addTactileFeedback(appInfoButton)
+        addTactileFeedback(updateButton)
         listOf(trackingGroup, themeGroup, accentGroup, cornerGroup).forEach { group ->
             for (index in 0 until group.childCount) addTactileFeedback(group.getChildAt(index))
         }
         refreshScreen()
+        restoreUpdateState()
+    }
+
+    private fun restoreUpdateState() {
+        val id = UpdateManager.savedDownloadId(this)
+        if (id > 0L) {
+            activeDownloadId = id
+            val state = UpdateManager.downloadState(this, id)
+            if (state != null && state.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                updateProgress.visibility = View.VISIBLE
+                updateProgress.progress = 100
+                updateStatus.text = "Update downloaded and verified-ready"
+                updateButton.text = "Install update"
+                updateButton.isEnabled = true
+                updateButton.setOnClickListener { installDownloadedUpdate(id) }
+                return
+            }
+            if (state != null && (state.status == android.app.DownloadManager.STATUS_RUNNING ||
+                    state.status == android.app.DownloadManager.STATUS_PENDING ||
+                    state.status == android.app.DownloadManager.STATUS_PAUSED)) {
+                updateProgress.visibility = View.VISIBLE
+                updateButton.text = "Downloading…"
+                updateButton.isEnabled = false
+                handler.removeCallbacks(updateProgressRunnable)
+                handler.post(updateProgressRunnable)
+                return
+            }
+            UpdateManager.clearDownload(this)
+            activeDownloadId = -1L
+        }
+        if (latestRelease == null) checkForUpdates(false)
+    }
+
+    private fun checkForUpdates(showChecking: Boolean) {
+        if (showChecking) {
+            updateStatus.text = "Checking GitHub Releases…"
+            updateButton.isEnabled = false
+        }
+        UpdateManager.checkLatest(this) { release, error ->
+            runOnUiThread {
+                updateButton.isEnabled = true
+                if (error != null) {
+                    updateStatus.text = "Couldn't check for updates"
+                    updateNotes.text = error
+                    updateNotes.visibility = View.VISIBLE
+                    updateButton.text = "Try again"
+                    latestRelease = null
+                } else if (release == null) {
+                    latestRelease = null
+                    updateStatus.text = "You're up to date"
+                    updateNotes.text = "Version ${BuildConfig.VERSION_NAME} · GitHub Releases"
+                    updateNotes.visibility = View.VISIBLE
+                    updateButton.text = "Check again"
+                } else {
+                    latestRelease = release
+                    updateStatus.text = "Version ${release.versionName} is available"
+                    val size = android.text.format.Formatter.formatShortFileSize(this, release.sizeBytes)
+                    updateNotes.text = "${size} download · ${release.notes.ifBlank { "Bug fixes and improvements." }.take(420)}"
+                    updateNotes.visibility = View.VISIBLE
+                    updateButton.text = "Download update"
+                }
+            }
+        }
+    }
+
+    private fun startUpdateDownload() {
+        val release = latestRelease ?: run {
+            checkForUpdates(true)
+            return
+        }
+        try {
+            activeDownloadId = UpdateManager.enqueueDownload(this, release)
+            updateStatus.text = "Preparing ${release.versionName}…"
+            updateButton.text = "Downloading…"
+            updateButton.isEnabled = false
+            updateProgress.visibility = View.VISIBLE
+            updateProgress.progress = 0
+            handler.removeCallbacks(updateProgressRunnable)
+            handler.post(updateProgressRunnable)
+        } catch (error: Exception) {
+            updateStatus.text = "Couldn't start the download"
+            updateNotes.text = error.message ?: "Please try again."
+            updateNotes.visibility = View.VISIBLE
+            updateButton.text = "Try again"
+            updateButton.isEnabled = true
+        }
+    }
+
+    private fun refreshUpdateProgress() {
+        if (activeDownloadId <= 0L || !::updateProgress.isInitialized) return
+        val state = UpdateManager.downloadState(this, activeDownloadId) ?: return
+        when (state.status) {
+            android.app.DownloadManager.STATUS_PENDING,
+            android.app.DownloadManager.STATUS_PAUSED -> {
+                updateStatus.text = "Waiting for network…"
+                updateProgress.isIndeterminate = true
+            }
+            android.app.DownloadManager.STATUS_RUNNING -> {
+                updateProgress.isIndeterminate = false
+                updateProgress.progress = state.progress
+                val downloaded = android.text.format.Formatter.formatShortFileSize(this, state.downloadedBytes)
+                val total = android.text.format.Formatter.formatShortFileSize(this, state.totalBytes)
+                updateStatus.text = "Downloading update · ${state.progress}%  (${downloaded} / ${total})"
+            }
+            android.app.DownloadManager.STATUS_SUCCESSFUL -> {
+                handler.removeCallbacks(updateProgressRunnable)
+                updateProgress.isIndeterminate = false
+                updateProgress.progress = 100
+                updateStatus.text = "Download complete"
+                updateNotes.text = "The APK will be checksum-verified before Android's installer opens."
+                updateButton.text = "Install update"
+                updateButton.isEnabled = true
+                updateButton.setOnClickListener { installDownloadedUpdate(activeDownloadId) }
+            }
+            android.app.DownloadManager.STATUS_FAILED -> {
+                handler.removeCallbacks(updateProgressRunnable)
+                activeDownloadId = -1L
+                UpdateManager.clearDownload(this)
+                updateProgress.isIndeterminate = false
+                updateStatus.text = "Download failed"
+                updateNotes.text = "Check your connection and try again."
+                updateButton.text = "Download again"
+                updateButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun installDownloadedUpdate(id: Long) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            updateStatus.text = "Allow SOT Widget to install its downloaded update"
+            updateButton.text = "Allow install permission"
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                updateNotes.text = "Open Android Settings → Special app access → Install unknown apps."
+                updateNotes.visibility = View.VISIBLE
+            }
+            return
+        }
+        updateButton.isEnabled = false
+        updateStatus.text = "Verifying update…"
+        Thread {
+            val verified = UpdateManager.verifyDownloadedApk(this, id)
+            runOnUiThread {
+                if (!verified) {
+                    updateStatus.text = "Update verification failed"
+                    updateNotes.text = "The downloaded APK did not match GitHub's SHA-256 checksum. It was not installed. Download it again."
+                    updateNotes.visibility = View.VISIBLE
+                    updateButton.text = "Download again"
+                    updateButton.isEnabled = true
+                    UpdateManager.clearDownload(this)
+                    activeDownloadId = -1L
+                    latestRelease?.let { updateButton.setOnClickListener { startUpdateDownload() } }
+                    return@runOnUiThread
+                }
+                try {
+                    UpdateManager.launchInstaller(this, id)
+                    updateStatus.text = "Complete the update in Android's installer"
+                    updateButton.text = "Installer opened"
+                } catch (error: Exception) {
+                    updateStatus.text = "Couldn't open Android installer"
+                    updateNotes.text = error.message ?: "Try installing again."
+                    updateNotes.visibility = View.VISIBLE
+                    updateButton.isEnabled = true
+                }
+            }
+        }.start()
     }
 
     private fun styleOptionGroup(group: RadioGroup) {
