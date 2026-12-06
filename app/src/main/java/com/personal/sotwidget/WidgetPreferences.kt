@@ -37,7 +37,7 @@ object WidgetPreferences {
         prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
 
     fun setTheme(context: Context, theme: Int) {
-        prefs(context).edit().putInt(KEY_THEME, theme.coerceIn(AMOLED, LIQUID_GLASS)).apply()
+        prefs(context).edit().putInt(KEY_THEME, theme.coerceIn(AMOLED, LUMINOUS)).apply()
     }
 
     fun accent(context: Context): Int = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)
