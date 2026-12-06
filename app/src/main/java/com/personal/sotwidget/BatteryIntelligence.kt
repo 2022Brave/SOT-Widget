@@ -47,7 +47,13 @@ object BatteryIntelligence {
         val sample = snapshot(context); val watts = sample.powerWatts
         if (sample.isCharging && watts != null && watts.isFinite() && watts > 0f && watts < 150f) {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            p.edit().putFloat(KEY_PEAK_EVER, max(p.getFloat(KEY_PEAK_EVER, 0f), watts)).putFloat(KEY_PEAK_SESSION, max(p.getFloat(KEY_PEAK_SESSION, 0f), watts)).apply()
+            val ever = p.getFloat(KEY_PEAK_EVER, 0f)
+            val session = p.getFloat(KEY_PEAK_SESSION, 0f)
+            val nextEver = max(ever, watts)
+            val nextSession = max(session, watts)
+            if (nextEver > ever + 0.05f || nextSession > session + 0.05f) {
+                p.edit().putFloat(KEY_PEAK_EVER, nextEver).putFloat(KEY_PEAK_SESSION, nextSession).apply()
+            }
         }; return sample
     }
     fun beginSession(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat(KEY_PEAK_SESSION, 0f).apply(); recordSample(context) }
