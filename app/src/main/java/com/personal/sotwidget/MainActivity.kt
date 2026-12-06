@@ -319,6 +319,8 @@ class MainActivity : Activity() {
                 val selected = when (checkedId) {
                     202 -> WidgetPreferences.LIGHT
                     203 -> WidgetPreferences.LIQUID_GLASS
+                    204 -> WidgetPreferences.NEO_PIXEL
+                    205 -> WidgetPreferences.LUMINOUS
                     else -> WidgetPreferences.AMOLED
                 }
                 android.transition.TransitionManager.beginDelayedTransition(content,
@@ -328,7 +330,7 @@ class MainActivity : Activity() {
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
-        listOf("Obsidian AMOLED", "Light", "Liquid Glass").forEachIndexed { index, label ->
+        listOf("Obsidian AMOLED", "Light", "Liquid Glass", "Neo Pixel", "Luminous").forEachIndexed { index, label ->
             themeGroup.addView(RadioButton(this).apply {
                 id = 201 + index
                 text = label
@@ -692,17 +694,40 @@ class MainActivity : Activity() {
         val theme = WidgetPreferences.theme(this)
         val light = theme == WidgetPreferences.LIGHT
         val glass = theme == WidgetPreferences.LIQUID_GLASS
-        val bg = if (light) Color.WHITE else if (glass) Color.rgb(27, 38, 49) else Color.BLACK
-        val border = if (light) Color.rgb(226, 232, 240) else if (glass) 0x66FFFFFF else Color.rgb(31, 31, 31)
+        val pixel = theme == WidgetPreferences.NEO_PIXEL
+        val luminous = theme == WidgetPreferences.LUMINOUS
+        val bg = when {
+            light -> Color.WHITE
+            glass -> Color.rgb(27, 38, 49)
+            luminous -> Color.rgb(18, 13, 34)
+            else -> Color.BLACK
+        }
+        val border = when {
+            light -> Color.rgb(226, 232, 240)
+            glass -> 0x66FFFFFF
+            pixel -> Color.rgb(42, 255, 210)
+            luminous -> Color.rgb(119, 83, 191)
+            else -> Color.rgb(31, 31, 31)
+        }
         heroCard.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            if (glass) intArrayOf(0xF01B2734.toInt(), 0xE8111822.toInt()) else intArrayOf(bg, bg)
+            when {
+                glass -> intArrayOf(0xF01B2734.toInt(), 0xE8111822.toInt())
+                luminous -> intArrayOf(0xFF28184A.toInt(), 0xFF10172E.toInt(), 0xFF321A48.toInt())
+                pixel -> intArrayOf(0xFF071512.toInt(), 0xFF030807.toInt())
+                else -> intArrayOf(bg, bg)
+            }
         ).apply {
-            cornerRadius = dp(30).toFloat()
-            setStroke(dp(1), border)
+            cornerRadius = dp(if (pixel) 18 else 30).toFloat()
+            setStroke(dp(if (pixel) 2 else 1), border)
         }
         val primary = if (light) Color.rgb(15, 23, 42) else Color.WHITE
-        val secondary = if (light) Color.rgb(71, 85, 105) else Color.rgb(170, 180, 190)
+        val secondary = when {
+            light -> Color.rgb(71, 85, 105)
+            pixel -> Color.rgb(132, 190, 176)
+            luminous -> Color.rgb(207, 190, 235)
+            else -> Color.rgb(170, 180, 190)
+        }
         heroTitle.setTextColor(primary)
         heroLabel.setTextColor(secondary)
         heroStatus.setTextColor(Color.rgb(34, 197, 94))
@@ -710,7 +735,7 @@ class MainActivity : Activity() {
         modeDescription.setTextColor(secondary)
         todayMetric.setTextColor(secondary)
         periodMetric.setTextColor(secondary)
-        heroOrb.setAccent(accentColor())
+        heroOrb.setAccent(if (pixel) Color.rgb(93, 255, 214) else if (luminous) Color.rgb(193, 126, 255) else accentColor())
     }
 
     private fun addTactileFeedback(view: View) {

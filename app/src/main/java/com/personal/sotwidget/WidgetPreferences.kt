@@ -14,6 +14,8 @@ object WidgetPreferences {
     const val AMOLED = 0
     const val LIGHT = 1
     const val LIQUID_GLASS = 2
+    const val NEO_PIXEL = 3
+    const val LUMINOUS = 4
 
     const val ACCENT_CYAN = 0
     const val ACCENT_EMERALD = 1
@@ -32,7 +34,7 @@ object WidgetPreferences {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun theme(context: Context): Int =
-        prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
+        prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
 
     fun setTheme(context: Context, theme: Int) {
         prefs(context).edit().putInt(KEY_THEME, theme.coerceIn(AMOLED, LIQUID_GLASS)).apply()

@@ -68,6 +68,8 @@ object SotWidgetRenderer {
                 val pill = when (theme) {
                     WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
                     WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
+                    WidgetPreferences.NEO_PIXEL -> R.drawable.bg_widget_neo_pixel_pill
+                    WidgetPreferences.LUMINOUS -> R.drawable.bg_widget_luminous_pill
                     else -> R.drawable.bg_widget_pill_amoled
                 }
                 views.setInt(R.id.widget_status, "setBackgroundResource", pill)
@@ -115,6 +117,8 @@ object SotWidgetRenderer {
     private fun palette(theme: Int, accent: Int) = when (theme) {
         WidgetPreferences.LIGHT -> Palette(accent, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
         WidgetPreferences.LIQUID_GLASS -> Palette(accent, Color.WHITE, Color.rgb(235, 242, 248))
+        WidgetPreferences.NEO_PIXEL -> Palette(Color.rgb(93, 255, 214), Color.rgb(235, 255, 249), Color.rgb(120, 174, 163))
+        WidgetPreferences.LUMINOUS -> Palette(accent, Color.WHITE, Color.rgb(222, 211, 239))
         else -> Palette(accent, Color.WHITE, Color.rgb(170, 180, 190))
     }
 
@@ -122,6 +126,8 @@ object SotWidgetRenderer {
         if (kind == Kind.COMPACT) return when (theme) {
             WidgetPreferences.LIGHT -> R.drawable.bg_widget_light_pill
             WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_liquid_glass_pill
+            WidgetPreferences.NEO_PIXEL -> R.drawable.bg_widget_neo_pixel_pill
+            WidgetPreferences.LUMINOUS -> R.drawable.bg_widget_luminous_pill
             else -> R.drawable.bg_widget_amoled_pill
         }
         return when (theme) {
@@ -134,6 +140,16 @@ object SotWidgetRenderer {
                 WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_liquid_glass_soft
                 WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_liquid_glass_pill
                 else -> R.drawable.bg_widget_liquid_glass_rounded
+            }
+            WidgetPreferences.NEO_PIXEL -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_neo_pixel_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_neo_pixel_pill
+                else -> R.drawable.bg_widget_neo_pixel_rounded
+            }
+            WidgetPreferences.LUMINOUS -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_luminous_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_luminous_pill
+                else -> R.drawable.bg_widget_luminous_rounded
             }
             else -> when (corner) {
                 WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
