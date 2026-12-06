@@ -80,10 +80,13 @@ object SotWidgetRenderer {
                 views.setInt(R.id.widget_status, "setBackgroundResource", pill)
                 views.setInt(R.id.widget_cycle, "setBackgroundResource", pill)
                 views.setInt(R.id.widget_refresh, "setBackgroundResource", pill)
-                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
+                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_LAST_CHARGE
                 val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since Boot" else "Since Charge"
-                val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L) "—"
-                    else SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
+                val sinceValue = when {
+                    sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && charging -> "Charging"
+                    sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && missingCharge -> "—"
+                    else -> SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
+                }
                 views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
                 views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
 
