@@ -474,7 +474,7 @@ class MainActivity : Activity() {
             if (state != null && state.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                 updateProgress.visibility = View.VISIBLE
                 updateProgress.progress = 100
-                updateStatus.text = "Update downloaded and verified-ready"
+                updateStatus.text = "Update downloaded · ready for verification"
                 updateButton.text = "Install update"
                 updateButton.isEnabled = true
                 updateButton.setOnClickListener { installDownloadedUpdate(id) }
@@ -572,10 +572,13 @@ class MainActivity : Activity() {
                 updateProgress.isIndeterminate = false
                 updateProgress.progress = 100
                 updateStatus.text = "Download complete"
-                updateNotes.text = "The APK will be checksum-verified before Android's installer opens."
+                updateNotes.text = "The APK's SHA-256 checksum will be verified before Android's installer opens."
+                updateNotes.visibility = View.VISIBLE
                 updateButton.text = "Install update"
                 updateButton.isEnabled = true
-                updateButton.setOnClickListener { installDownloadedUpdate(activeDownloadId) }
+                val completedId = activeDownloadId
+                activeDownloadId = -1L
+                updateButton.setOnClickListener { installDownloadedUpdate(completedId) }
             }
             android.app.DownloadManager.STATUS_FAILED -> {
                 handler.removeCallbacks(updateProgressRunnable)
