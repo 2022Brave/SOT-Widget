@@ -19,11 +19,12 @@ object SotWidgetRenderer {
     enum class Kind { COMPACT, RING, CARD }
 
     fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind) {
-        ChargeTracker.recordIfFullAndPlugged(context)
+        ChargeTracker.syncCurrentState(context)
         val hasAccess = SotCalculator.hasUsageAccess(context)
         val mode = WidgetPreferences.trackingMode(context)
-        val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
-        val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
+        val charging = mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.isCharging(context)
+        val missingCharge = mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.lastCharge(context) == 0L && !charging
+        val sot = if (hasAccess && !missingCharge && !charging) SotCalculator.currentMillis(context, mode) else 0L
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
         val accent = accentColor(WidgetPreferences.accent(context))
         val theme = WidgetPreferences.theme(context)
@@ -37,11 +38,15 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
 
-            if (!hasAccess || missingCharge) {
+            if (!hasAccess || missingCharge || charging) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
-                views.setTextViewText(R.id.time_placeholder, if (!hasAccess) "Access needed" else "—")
+                views.setTextViewText(R.id.time_placeholder, when {
+                    !hasAccess -> "Access needed"
+                    charging -> "Charging"
+                    else -> "—"
+                })
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
@@ -68,18 +73,36 @@ object SotWidgetRenderer {
                 val pill = when (theme) {
                     WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
                     WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
+                    WidgetPreferences.NEO_PIXEL -> R.drawable.bg_widget_neo_pixel_pill
+                    WidgetPreferences.LUMINOUS -> R.drawable.bg_widget_luminous_pill
                     else -> R.drawable.bg_widget_pill_amoled
                 }
                 views.setInt(R.id.widget_status, "setBackgroundResource", pill)
                 views.setInt(R.id.widget_cycle, "setBackgroundResource", pill)
                 views.setInt(R.id.widget_refresh, "setBackgroundResource", pill)
-                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
+                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_LAST_CHARGE
                 val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since Boot" else "Since Charge"
-                val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L) "—"
-                    else SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
+                val sinceValue = when {
+                    sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && charging -> "Charging"
+                    sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && missingCharge -> "—"
+                    else -> SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
+                }
                 views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
                 views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
 
+                val battery = BatteryIntelligence.recordSample(context)
+                val batteryPower = battery.powerWatts?.let { String.format(java.util.Locale.getDefault(), "%.1fW", it) } ?: "—"
+                val batteryVoltage = if (battery.voltageMv > 0) String.format(java.util.Locale.getDefault(), "%.1fV", battery.voltageMv / 1000f) else "—"
+                val batteryLevel = if (battery.level >= 0) "${battery.level}%" else "—"
+                val batteryTemp = battery.temperatureC?.let { String.format(java.util.Locale.getDefault(), "%.0f°C", it) } ?: "—"
+                val currentPeak = if (battery.isCharging) BatteryIntelligence.peakThisSession(context) else BatteryIntelligence.peakLastSession(context)
+                val peakEver = BatteryIntelligence.peakEver(context)
+                val peakText = if (peakEver > 0f) String.format(java.util.Locale.getDefault(), "%.1fW", peakEver) else "—"
+                val sessionText = if (currentPeak > 0f) String.format(java.util.Locale.getDefault(), "%.1fW", currentPeak) else "—"
+                views.setTextViewText(R.id.battery_metric, "BATTERY $batteryLevel  ·  ${if (battery.isCharging) batteryPower else "ON BATTERY"}  ·  $batteryVoltage  ·  $batteryTemp")
+                views.setTextViewText(R.id.battery_peak_metric, "PEAK $peakText  ·  SESSION $sessionText")
+                views.setTextColor(R.id.battery_metric, colors.secondary)
+                views.setTextColor(R.id.battery_peak_metric, colors.secondary)
                 val cycle = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
                 val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
@@ -88,9 +111,14 @@ object SotWidgetRenderer {
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
             }
 
-            val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
+            val progress = if (hasAccess && !missingCharge && !charging) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
-                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+                val options = manager.getAppWidgetOptions(id)
+                val density = context.resources.displayMetrics.density
+                val widthPx = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 180) * density).toInt()
+                val heightPx = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180) * density).toInt()
+                val ringSize = maxOf(384, minOf(768, maxOf(widthPx, heightPx)))
+                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme, ringSize))
                 if (kind == Kind.RING) {
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
@@ -110,6 +138,8 @@ object SotWidgetRenderer {
     private fun palette(theme: Int, accent: Int) = when (theme) {
         WidgetPreferences.LIGHT -> Palette(accent, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
         WidgetPreferences.LIQUID_GLASS -> Palette(accent, Color.WHITE, Color.rgb(235, 242, 248))
+        WidgetPreferences.NEO_PIXEL -> Palette(Color.rgb(93, 255, 214), Color.rgb(235, 255, 249), Color.rgb(120, 174, 163))
+        WidgetPreferences.LUMINOUS -> Palette(accent, Color.WHITE, Color.rgb(222, 211, 239))
         else -> Palette(accent, Color.WHITE, Color.rgb(170, 180, 190))
     }
 
@@ -117,6 +147,8 @@ object SotWidgetRenderer {
         if (kind == Kind.COMPACT) return when (theme) {
             WidgetPreferences.LIGHT -> R.drawable.bg_widget_light_pill
             WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_liquid_glass_pill
+            WidgetPreferences.NEO_PIXEL -> R.drawable.bg_widget_neo_pixel_pill
+            WidgetPreferences.LUMINOUS -> R.drawable.bg_widget_luminous_pill
             else -> R.drawable.bg_widget_amoled_pill
         }
         return when (theme) {
@@ -129,6 +161,16 @@ object SotWidgetRenderer {
                 WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_liquid_glass_soft
                 WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_liquid_glass_pill
                 else -> R.drawable.bg_widget_liquid_glass_rounded
+            }
+            WidgetPreferences.NEO_PIXEL -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_neo_pixel_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_neo_pixel_pill
+                else -> R.drawable.bg_widget_neo_pixel_rounded
+            }
+            WidgetPreferences.LUMINOUS -> when (corner) {
+                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_luminous_soft
+                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_luminous_pill
+                else -> R.drawable.bg_widget_luminous_rounded
             }
             else -> when (corner) {
                 WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
@@ -145,8 +187,7 @@ object SotWidgetRenderer {
         else -> Color.rgb(0, 217, 245)
     }
 
-    private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
-        val size = 384
+    private fun ringBitmap(accent: Int, progress: Float, theme: Int, size: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val stroke = 22f
