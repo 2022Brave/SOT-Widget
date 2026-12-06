@@ -1124,6 +1124,14 @@ class MainActivity : Activity() {
         appUsageContainer.addView(card)
     }
 
+    private fun formatClockDuration(milliseconds: Long): String {
+        val seconds = milliseconds / 1000L
+        val hours = seconds / 3600L
+        val minutes = (seconds % 3600L) / 60L
+        val remainder = seconds % 60L
+        return String.format(java.util.Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, remainder)
+    }
+
     private fun formatDuration(milliseconds: Long): String {
         val totalSeconds = milliseconds / 1000L
         val hours = totalSeconds / 3600L
@@ -1156,7 +1164,7 @@ class MainActivity : Activity() {
             else snapshot.lastDurationMillis
         chargeCycleStatus.text = if (snapshot.isCharging) "● CHARGING NOW" else "LAST CHARGE SESSION"
         chargeCycleDuration.text = if (snapshot.isCharging || snapshot.lastChargeAt > 0L)
-            formatDuration(duration) else "—"
+            formatClockDuration(duration) else "—"
         val battery = if (snapshot.batteryPercent >= 0) " · Battery ${snapshot.batteryPercent}%" else ""
         val cycle = "Charge cycles  ${snapshot.cycleCount}"
         val detail = when {
@@ -1166,7 +1174,7 @@ class MainActivity : Activity() {
                 "Last unplugged " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(snapshot.lastChargeAt))
             else -> "A cycle is recorded whenever power is connected and disconnected"
         }
-        chargeCycleDetails.text = cycle + battery + "\\n" + detail
+        chargeCycleDetails.text = cycle + battery + "\n" + detail
     }
 
     private fun refreshLiveValue() {
