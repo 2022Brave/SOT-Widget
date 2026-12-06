@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private var heroRotationAnimator: ObjectAnimator? = null
 
     private var cachedMode = -1
+    private var cachedWasCharging = false
     private var cachedSotMillis = 0L
     private var cachedTodayMillis = 0L
     private var cachedSinceBootMillis = 0L
@@ -343,7 +344,7 @@ class MainActivity : Activity() {
                 heroOrb.setProgress(currentDailyProgress(), true)
             }
         }
-        listOf("Since midnight", "Since phone restart", "Since last full charge").forEachIndexed { index, label ->
+        listOf("Since midnight", "Since phone restart", "Since last charge").forEachIndexed { index, label ->
             trackingGroup.addView(RadioButton(this).apply {
                 id = 101 + index
                 text = label
@@ -1173,17 +1174,19 @@ class MainActivity : Activity() {
         val mode = WidgetPreferences.trackingMode(this)
         val now = System.currentTimeMillis()
         val allowed = SotCalculator.hasUsageAccess(this)
+        val chargingNow = mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.isCharging(this)
 
-        if (mode != cachedMode || now - lastReconcileAt >= 30_000L) {
+        if (mode != cachedMode || now - lastReconcileAt >= 30_000L || chargingNow != cachedWasCharging) {
             cachedSotMillis = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
             cachedTodayMillis = if (allowed) SotCalculator.todayMillis(this) else 0L
             cachedSinceBootMillis = if (allowed) SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART) else 0L
             cachedSinceChargeMillis = if (allowed && WidgetPreferences.lastCharge(this) != 0L && !WidgetPreferences.isCharging(this))
                 SotCalculator.currentMillis(this, WidgetPreferences.SINCE_LAST_CHARGE) else 0L
             cachedMode = mode
+            cachedWasCharging = chargingNow
             lastReconcileAt = now
         }
-        val elapsedSinceReconcile = (now - lastReconcileAt).coerceAtLeast(0L)
+        val elapsedSinceReconcile = if (chargingNow) 0L else (now - lastReconcileAt).coerceAtLeast(0L)
         val liveValue = if (allowed) cachedSotMillis + elapsedSinceReconcile else 0L
 
         val minuteBucket = liveValue / 60_000L
