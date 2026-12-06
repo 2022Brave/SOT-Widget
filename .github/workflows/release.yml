@@ -27,15 +27,28 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Prepare release signing key
+      - name: Validate and prepare release signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::Configure ANDROID_KEYSTORE_BASE64 and the three signing password/alias secrets before publishing."
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
             exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sot-widget-release.jks"
+          if [ ! -s "$RUNNER_TEMP/sot-widget-release.jks" ]; then
+            echo "::error::Decoded signing keystore is empty."
+            exit 1
+          fi
 
       - name: Build signed release APK
         env:
