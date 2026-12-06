@@ -90,7 +90,12 @@ object SotWidgetRenderer {
 
             val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
-                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+                val options = manager.getAppWidgetOptions(id)
+                val density = context.resources.displayMetrics.density
+                val widthPx = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 180) * density).toInt()
+                val heightPx = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180) * density).toInt()
+                val ringSize = maxOf(384, minOf(768, maxOf(widthPx, heightPx)))
+                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme, ringSize))
                 if (kind == Kind.RING) {
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
@@ -145,8 +150,7 @@ object SotWidgetRenderer {
         else -> Color.rgb(0, 217, 245)
     }
 
-    private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
-        val size = 384
+    private fun ringBitmap(accent: Int, progress: Float, theme: Int, size: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val stroke = 22f

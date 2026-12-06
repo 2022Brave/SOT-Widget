@@ -665,21 +665,7 @@ class MainActivity : Activity() {
     }
 
     private fun animateContent(container: LinearLayout) {
-        val animationsEnabled = android.provider.Settings.Global.getFloat(
-            contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        ) > 0f
-        if (!animationsEnabled) return
-        for (index in 0 until container.childCount) {
-            val child = container.getChildAt(index)
-            child.alpha = 0f
-            child.translationY = dp(10).toFloat()
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay((index * 28L).coerceAtMost(420L))
-                .setDuration(300L)
-                .start()
-        }
+        SotMotion.enterChildren(this, container, dp(14))
     }
 
     private fun metricText(value: String) = TextView(this).apply {
@@ -728,16 +714,7 @@ class MainActivity : Activity() {
     }
 
     private fun addTactileFeedback(view: View) {
-        view.setOnTouchListener { target, event ->
-            when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN ->
-                    target.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    target.animate().scaleX(1f).scaleY(1f).setDuration(180L)
-                        .setInterpolator(android.view.animation.OvershootInterpolator()).start()
-            }
-            false
-        }
+        SotMotion.installPressFeedback(this, view)
     }
 
     private fun sectionLabel(value: String) = TextView(this).apply {
