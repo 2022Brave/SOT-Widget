@@ -463,7 +463,6 @@ class MainActivity : Activity() {
             for (index in 0 until group.childCount) addTactileFeedback(group.getChildAt(index))
         }
         refreshScreen()
-        restoreUpdateState()
     }
 
     private fun restoreUpdateState() {
