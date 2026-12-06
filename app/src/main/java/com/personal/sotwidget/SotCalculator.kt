@@ -48,8 +48,9 @@ object SotCalculator {
         val now = System.currentTimeMillis()
         val start = when (mode) {
             WidgetPreferences.SINCE_RESTART -> now - SystemClock.elapsedRealtime()
-            WidgetPreferences.SINCE_FULL_CHARGE -> {
-                val recorded = WidgetPreferences.lastFullCharge(context)
+            WidgetPreferences.SINCE_LAST_CHARGE -> {
+                if (WidgetPreferences.isCharging(context)) return 0L
+                val recorded = WidgetPreferences.lastCharge(context)
                 if (recorded > 0L) recorded else return 0L
             }
             else -> midnight(now)
@@ -199,7 +200,7 @@ object SotCalculator {
 
     fun modeLabel(mode: Int): String = when (mode) {
         WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
-        WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE FULL CHARGE"
+        WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
         else -> "TODAY • SINCE MIDNIGHT"
     }
 
