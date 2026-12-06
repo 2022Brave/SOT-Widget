@@ -8,6 +8,8 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 object SotCalculator {
     private const val SESSION_LOOKBACK = 12L * 60L * 60L * 1000L
@@ -103,6 +105,70 @@ object SotCalculator {
             if (now > clippedStart) total += now - clippedStart
         }
         return total.coerceAtLeast(0L)
+    }
+
+    data class DailySot(val label: String, val totalMillis: Long)
+
+    /**
+     * Reconstructs the last seven local-calendar days from screen interactive events.
+     * Each interval is clipped to its day bucket, so midnight and timezone boundaries
+     * are handled without treating app foreground time as screen-on time.
+     */
+    fun weeklyTotals(context: Context, days: Int = 7): List<DailySot> {
+        if (!hasUsageAccess(context) || days < 1) return emptyList()
+        val now = System.currentTimeMillis()
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -(days - 1))
+        }
+        val starts = LongArray(days)
+        val ends = LongArray(days)
+        for (index in 0 until days) {
+            starts[index] = calendar.timeInMillis
+            calendar.add(Calendar.DAY_OF_YEAR, 1)
+            ends[index] = minOf(calendar.timeInMillis, now)
+        }
+        val totals = LongArray(days)
+        val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val events = usageManager.queryEvents((starts.first() - SESSION_LOOKBACK).coerceAtLeast(0L), now)
+        val event = UsageEvents.Event()
+        var interactive = false
+        var interactiveSince = 0L
+
+        fun addInterval(from: Long, to: Long) {
+            if (to <= from) return
+            for (index in starts.indices) {
+                val clippedFrom = maxOf(from, starts[index])
+                val clippedTo = minOf(to, ends[index])
+                if (clippedTo > clippedFrom) totals[index] += clippedTo - clippedFrom
+            }
+        }
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            when (event.eventType) {
+                UsageEvents.Event.SCREEN_INTERACTIVE -> if (!interactive) {
+                    interactive = true
+                    interactiveSince = event.timeStamp
+                }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> if (interactive) {
+                    addInterval(interactiveSince, event.timeStamp)
+                    interactive = false
+                    interactiveSince = 0L
+                }
+            }
+        }
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (interactive && powerManager.isInteractive) addInterval(interactiveSince, now)
+
+        val formatter = SimpleDateFormat("EEE", Locale.getDefault())
+        return starts.indices.map { index ->
+            DailySot(formatter.format(starts[index]), totals[index])
+        }
     }
 
     fun modeLabel(mode: Int): String = when (mode) {

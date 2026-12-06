@@ -276,6 +276,15 @@ class MainActivity : Activity() {
             duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
         }
 
+        content.addView(sectionLabel("LAST 7 DAYS"))
+        weeklyTrend = WeeklyTrendView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(142)
+            )
+            setData(emptyList(), accentColor(), SotCalculator.hasUsageAccess(this@MainActivity))
+        }
+        content.addView(weeklyTrend, marginParams(top = 4, bottom = 22))
+
         content.addView(sectionLabel("TRACKING PERIOD"))
         trackingGroup = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
@@ -769,6 +778,7 @@ class MainActivity : Activity() {
         permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
         appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
         refreshLiveValue()
+        loadWeeklyTrend()
         WidgetUpdater.refresh(this)
     }
 
@@ -784,6 +794,23 @@ class MainActivity : Activity() {
                 accessStatus.text = "Unable to open Android Settings"
             }
         }
+    }
+
+
+    private fun loadWeeklyTrend() {
+        if (!::weeklyTrend.isInitialized) return
+        val allowed = SotCalculator.hasUsageAccess(this)
+        if (!allowed) {
+            weeklyTrend.setData(emptyList(), accentColor(), false)
+            return
+        }
+        weeklyTrend.setData(emptyList(), accentColor(), true)
+        Thread {
+            val result = try { SotCalculator.weeklyTotals(this, 7) } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (::weeklyTrend.isInitialized) weeklyTrend.setData(result, accentColor(), true)
+            }
+        }.start()
     }
 
     private fun refreshLiveValue() {
