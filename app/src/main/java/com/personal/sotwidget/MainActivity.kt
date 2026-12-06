@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var todayMetric: TextView
     private lateinit var periodMetric: TextView
     private lateinit var activeDot: View
+    private lateinit var screenContent: LinearLayout
+    private lateinit var widgetPreviewContainer: LinearLayout
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
     private lateinit var updateButton: Button
@@ -122,6 +124,7 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(22), dp(22), dp(28))
             setBackgroundColor(Color.BLACK)
         }
+        screenContent = content
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -336,6 +339,8 @@ class MainActivity : Activity() {
                     android.transition.AutoTransition().apply { duration = 240L })
                 WidgetPreferences.setTheme(this@MainActivity, selected)
                 applyHeroTheme()
+                applyAppTheme()
+                renderWidgetPreviews()
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
@@ -410,6 +415,11 @@ class MainActivity : Activity() {
         content.addView(cornerGroup, marginParams(bottom = 18))
         styleOptionGroup(cornerGroup)
 
+        content.addView(sectionLabel("WIDGET STYLE PREVIEW"))
+        widgetPreviewContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(widgetPreviewContainer, marginParams(bottom = 20))
+        renderWidgetPreviews()
+
         content.addView(sectionLabel("APP UPDATES"))
         val updateCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -468,6 +478,8 @@ class MainActivity : Activity() {
         themeGroup.check(201 + WidgetPreferences.theme(this))
         accentGroup.check(301 + WidgetPreferences.accent(this))
         cornerGroup.check(401 + WidgetPreferences.corner(this))
+        applyAppTheme()
+        renderWidgetPreviews()
         addTactileFeedback(permissionButton)
         addTactileFeedback(appInfoButton)
         addTactileFeedback(updateButton)
@@ -746,6 +758,181 @@ class MainActivity : Activity() {
         todayMetric.setTextColor(secondary)
         periodMetric.setTextColor(secondary)
         heroOrb.setAccent(if (pixel) Color.rgb(93, 255, 214) else if (luminous) Color.rgb(193, 126, 255) else accentColor())
+    }
+
+
+    private fun applyAppTheme() {
+        if (!::screenContent.isInitialized) return
+        val theme = WidgetPreferences.theme(this)
+        val light = theme == WidgetPreferences.LIGHT
+        val bg = when (theme) {
+            WidgetPreferences.LIGHT -> Color.rgb(246, 248, 252)
+            WidgetPreferences.LIQUID_GLASS -> Color.rgb(8, 15, 24)
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(2, 9, 7)
+            WidgetPreferences.LUMINOUS -> Color.rgb(13, 9, 25)
+            else -> Color.BLACK
+        }
+        val surface = when (theme) {
+            WidgetPreferences.LIGHT -> Color.WHITE
+            WidgetPreferences.LIQUID_GLASS -> Color.rgb(25, 37, 51)
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(5, 19, 15)
+            WidgetPreferences.LUMINOUS -> Color.rgb(29, 20, 48)
+            else -> Color.rgb(11, 14, 19)
+        }
+        val border = when (theme) {
+            WidgetPreferences.LIGHT -> Color.rgb(224, 231, 240)
+            WidgetPreferences.LIQUID_GLASS -> 0x66FFFFFF
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(35, 105, 86)
+            WidgetPreferences.LUMINOUS -> Color.rgb(91, 66, 133)
+            else -> Color.rgb(35, 42, 52)
+        }
+        val primary = if (light) Color.rgb(15, 23, 42) else Color.rgb(245, 247, 250)
+        val secondary = if (light) Color.rgb(82, 96, 116) else Color.rgb(145, 158, 174)
+        screenContent.setBackgroundColor(bg)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        fun style(view: View) {
+            when (view) {
+                is RadioGroup -> view.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(surface); cornerRadius = dp(20).toFloat(); setStroke(dp(1), border)
+                }
+                is RadioButton -> {
+                    view.setTextColor(primary)
+                    view.buttonTintList = android.content.res.ColorStateList.valueOf(
+                        if (theme == WidgetPreferences.NEO_PIXEL) Color.rgb(45, 255, 210)
+                        else if (theme == WidgetPreferences.LUMINOUS) Color.rgb(190, 137, 255)
+                        else accentColor()
+                    )
+                    view.background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(if (view.isChecked) {
+                            if (theme == WidgetPreferences.NEO_PIXEL) 0xFF0B2921.toInt()
+                            else if (theme == WidgetPreferences.LUMINOUS) 0xFF39265B.toInt()
+                            else if (light) 0xFFEAF0F8.toInt() else 0xFF17212B.toInt()
+                        } else surface)
+                        cornerRadius = dp(13).toFloat()
+                        setStroke(dp(1), if (view.isChecked) border else Color.TRANSPARENT)
+                    }
+                }
+                is TextView -> if (view !== heroTitle && view !== heroLabel &&
+                    view !== heroStatus && view !== sotValue && view !== modeDescription &&
+                    view !== todayMetric && view !== periodMetric && view !== accessStatus) {
+                    view.setTextColor(if (view.textSize <= 11.5f) secondary else primary)
+                }
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) style(view.getChildAt(i))
+            }
+        }
+        style(screenContent)
+        if (::accessStatus.isInitialized) {
+            accessStatus.setTextColor(if (SotCalculator.hasUsageAccess(this))
+                Color.rgb(48, 190, 160) else Color.rgb(230, 166, 70))
+        }
+        if (::heroCard.isInitialized) applyHeroTheme()
+    }
+
+    private fun renderWidgetPreviews() {
+        if (!::widgetPreviewContainer.isInitialized) return
+        widgetPreviewContainer.removeAllViews()
+        val theme = WidgetPreferences.theme(this)
+        val light = theme == WidgetPreferences.LIGHT
+        val accent = when (theme) {
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(45, 255, 210)
+            WidgetPreferences.LUMINOUS -> Color.rgb(190, 137, 255)
+            else -> accentColor()
+        }
+        val surface = when (theme) {
+            WidgetPreferences.LIGHT -> Color.WHITE
+            WidgetPreferences.LIQUID_GLASS -> Color.rgb(28, 42, 57)
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(4, 20, 15)
+            WidgetPreferences.LUMINOUS -> Color.rgb(35, 23, 57)
+            else -> Color.rgb(10, 13, 18)
+        }
+        val primary = if (light) Color.rgb(15, 23, 42) else Color.WHITE
+        val secondary = if (light) Color.rgb(82, 96, 116) else Color.rgb(157, 169, 183)
+        fun addPreview(title: String, body: View) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(surface); cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), if (light) Color.rgb(224, 231, 240) else 0x33FFFFFF)
+                }
+                addView(TextView(this@MainActivity).apply {
+                    text = title; textSize = 10f; letterSpacing = 0.1f
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(secondary)
+                })
+                addView(body, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(9) })
+            }
+            widgetPreviewContainer.addView(card, marginParams(bottom = 8))
+        }
+        val compact = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(surface); cornerRadius = dp(28).toFloat(); setStroke(dp(1), accent)
+            }
+            addView(View(this@MainActivity).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(accent)
+                }
+            }, LinearLayout.LayoutParams(dp(8), dp(8)))
+            addView(TextView(this@MainActivity).apply {
+                text = "  TODAY · LIVE"; textSize = 9f; setTextColor(secondary)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "  04:28:16"; textSize = 17f
+                setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(primary)
+            })
+        }
+        addPreview("COMPACT PILL  ·  2 × 1", compact)
+        val ring = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            addView(HeroProgressView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                setAccent(accent); setProgress(0.56f, false)
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "SCREEN ON TIME"; textSize = 9f; setTextColor(secondary)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "04:28:16"; textSize = 21f
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(primary)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "56% OF DAILY GOAL"; textSize = 9f; setTextColor(secondary)
+                })
+            })
+        }
+        addPreview("NEON RING  ·  2 × 2", ring)
+        val live = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = "SOT WIDGET"; textSize = 10f
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(primary)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "● ACTIVE"; textSize = 9f; setTextColor(accent)
+                })
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "04:28:16"; textSize = 24f
+                setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(primary)
+                setPadding(0, dp(6), 0, dp(4))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "TODAY  04:28:16     SINCE CHARGE  09:42:03"
+                textSize = 9f; setTextColor(secondary)
+            })
+        }
+        addPreview("LIVE ACTIVITY CARD  ·  4 × 2", live)
     }
 
     private fun addTactileFeedback(view: View) {
