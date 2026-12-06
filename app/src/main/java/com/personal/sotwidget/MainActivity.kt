@@ -46,6 +46,9 @@ class MainActivity : Activity() {
     private lateinit var widgetPreviewContainer: LinearLayout
     private lateinit var weeklyTrend: WeeklyTrendView
     private lateinit var appUsageContainer: LinearLayout
+    private lateinit var chargeCycleStatus: TextView
+    private lateinit var chargeCycleDuration: TextView
+    private lateinit var chargeCycleDetails: TextView
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
     private lateinit var updateButton: Button
@@ -73,6 +76,7 @@ class MainActivity : Activity() {
     private val liveTicker = object : Runnable {
         override fun run() {
             if (::sotValue.isInitialized) refreshLiveValue()
+            if (::chargeCycleDuration.isInitialized) refreshChargeCycleCard()
             handler.postDelayed(this, 1_000L)
         }
     }
@@ -92,7 +96,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        ChargeTracker.recordIfFullAndPlugged(this)
+        ChargeTracker.syncCurrentState(this)
         cachedMode = -1
         if (::accessStatus.isInitialized) refreshScreen()
         handler.removeCallbacks(liveTicker)
@@ -280,6 +284,33 @@ class MainActivity : Activity() {
         activePulseAnimator = ObjectAnimator.ofFloat(activeDot, View.ALPHA, 0.35f, 1f).apply {
             duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
         }
+
+        content.addView(sectionLabel("CHARGING CYCLE"))
+        val chargeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(11, 15, 20)); cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.rgb(35, 43, 53))
+            }
+        }
+        chargeCycleStatus = TextView(this).apply {
+            textSize = 10f; letterSpacing = 0.12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(0, 217, 245))
+        }
+        chargeCycleDuration = TextView(this).apply {
+            textSize = 25f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE); setPadding(0, dp(5), 0, dp(3))
+        }
+        chargeCycleDetails = TextView(this).apply {
+            textSize = 11f; setTextColor(Color.rgb(145, 158, 170))
+        }
+        chargeCard.addView(chargeCycleStatus)
+        chargeCard.addView(chargeCycleDuration)
+        chargeCard.addView(chargeCycleDetails)
+        content.addView(chargeCard, marginParams(top = 5, bottom = 22))
+        refreshChargeCycleCard()
 
         content.addView(sectionLabel("LAST 7 DAYS"))
         weeklyTrend = WeeklyTrendView(this).apply {
@@ -1116,6 +1147,27 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun refreshChargeCycleCard() {
+        if (!::chargeCycleStatus.isInitialized) return
+        val snapshot = ChargeTracker.snapshot(this)
+        val duration = if (snapshot.isCharging && snapshot.startedAt > 0L)
+            (System.currentTimeMillis() - snapshot.startedAt).coerceAtLeast(0L)
+            else snapshot.lastDurationMillis
+        chargeCycleStatus.text = if (snapshot.isCharging) "● CHARGING NOW" else "LAST CHARGE SESSION"
+        chargeCycleDuration.text = if (snapshot.isCharging || snapshot.lastChargeAt > 0L)
+            formatDuration(duration) else "—"
+        val battery = if (snapshot.batteryPercent >= 0) " · Battery ${snapshot.batteryPercent}%" else ""
+        val cycle = "Charge cycles  ${snapshot.cycleCount}"
+        val detail = when {
+            snapshot.isCharging && snapshot.startedAt > 0L ->
+                "Connected since " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(snapshot.startedAt))
+            snapshot.lastChargeAt > 0L ->
+                "Last unplugged " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(snapshot.lastChargeAt))
+            else -> "A cycle is recorded whenever power is connected and disconnected"
+        }
+        chargeCycleDetails.text = cycle + battery + "\\n" + detail
+    }
+
     private fun refreshLiveValue() {
         if (!::sotValue.isInitialized) return
         val mode = WidgetPreferences.trackingMode(this)
@@ -1126,8 +1178,8 @@ class MainActivity : Activity() {
             cachedSotMillis = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
             cachedTodayMillis = if (allowed) SotCalculator.todayMillis(this) else 0L
             cachedSinceBootMillis = if (allowed) SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART) else 0L
-            cachedSinceChargeMillis = if (allowed && WidgetPreferences.lastFullCharge(this) != 0L)
-                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_FULL_CHARGE) else 0L
+            cachedSinceChargeMillis = if (allowed && WidgetPreferences.lastCharge(this) != 0L && !WidgetPreferences.isCharging(this))
+                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_LAST_CHARGE) else 0L
             cachedMode = mode
             lastReconcileAt = now
         }
@@ -1135,8 +1187,11 @@ class MainActivity : Activity() {
         val liveValue = if (allowed) cachedSotMillis + elapsedSinceReconcile else 0L
 
         val minuteBucket = liveValue / 60_000L
-        sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
-            WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(liveValue)
+        sotValue.text = when {
+            mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.isCharging(this) -> "Charging"
+            mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.lastCharge(this) == 0L -> "—"
+            else -> SotCalculator.formattedTime(liveValue)
+        }
         if (minuteBucket != lastAnimatedMinute) {
             lastAnimatedMinute = minuteBucket
             heroOrb.setProgress(currentDailyProgress(), true)
@@ -1154,14 +1209,19 @@ class MainActivity : Activity() {
         todayMetric.text = "Today  " + SotCalculator.formattedTime(if (allowed) cachedTodayMillis + elapsedSinceReconcile else 0L)
         val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
         val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
-        val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
-            else SotCalculator.formattedTime(if (allowed) (if (sinceMode == WidgetPreferences.SINCE_RESTART) cachedSinceBootMillis else cachedSinceChargeMillis) + elapsedSinceReconcile else 0L)
+        val sinceValue = when {
+            sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.isCharging(this) -> "Charging"
+            sinceMode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.lastCharge(this) == 0L -> "—"
+            else -> SotCalculator.formattedTime(if (allowed) (if (sinceMode == WidgetPreferences.SINCE_RESTART) cachedSinceBootMillis else cachedSinceChargeMillis) + elapsedSinceReconcile else 0L)
+        }
         periodMetric.text = "$sinceLabel  $sinceValue"
         modeDescription.text = when (mode) {
             WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
-            WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
-                "Connect the phone to power at 100% to begin this period"
-            else "Time accumulated since the last recorded full charge"
+            WidgetPreferences.SINCE_LAST_CHARGE -> when {
+                WidgetPreferences.isCharging(this) -> "Charging now · screen-on time resumes when power is disconnected"
+                WidgetPreferences.lastCharge(this) == 0L -> "Connect and disconnect power once to begin this period"
+                else -> "Time accumulated since the charger was last disconnected"
+            }
             else -> "Live total since 12:00 AM"
         }
     }

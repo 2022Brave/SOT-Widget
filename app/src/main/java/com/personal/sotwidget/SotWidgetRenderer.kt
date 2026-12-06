@@ -19,11 +19,12 @@ object SotWidgetRenderer {
     enum class Kind { COMPACT, RING, CARD }
 
     fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind) {
-        ChargeTracker.recordIfFullAndPlugged(context)
+        ChargeTracker.syncCurrentState(context)
         val hasAccess = SotCalculator.hasUsageAccess(context)
         val mode = WidgetPreferences.trackingMode(context)
-        val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
-        val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
+        val charging = mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.isCharging(context)
+        val missingCharge = mode == WidgetPreferences.SINCE_LAST_CHARGE && WidgetPreferences.lastCharge(context) == 0L && !charging
+        val sot = if (hasAccess && !missingCharge && !charging) SotCalculator.currentMillis(context, mode) else 0L
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
         val accent = accentColor(WidgetPreferences.accent(context))
         val theme = WidgetPreferences.theme(context)
@@ -37,11 +38,15 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
 
-            if (!hasAccess || missingCharge) {
+            if (!hasAccess || missingCharge || charging) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
-                views.setTextViewText(R.id.time_placeholder, if (!hasAccess) "Access needed" else "—")
+                views.setTextViewText(R.id.time_placeholder, when {
+                    !hasAccess -> "Access needed"
+                    charging -> "Charging"
+                    else -> "—"
+                })
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
@@ -90,7 +95,7 @@ object SotWidgetRenderer {
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
             }
 
-            val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
+            val progress = if (hasAccess && !missingCharge && !charging) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
                 val options = manager.getAppWidgetOptions(id)
                 val density = context.resources.displayMetrics.density
