@@ -621,6 +621,8 @@ class MainActivity : Activity() {
                 }
                 try {
                     UpdateManager.launchInstaller(this, id)
+                    UpdateManager.clearDownload(this)
+                    activeDownloadId = -1L
                     updateStatus.text = "Complete the update in Android's installer"
                     updateButton.text = "Installer opened"
                 } catch (error: Exception) {

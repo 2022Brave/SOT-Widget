@@ -130,15 +130,14 @@ object UpdateManager {
             .getString(KEY_SHA256, null) ?: return false
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         return try {
-            manager.openDownloadedFile(id).use { descriptor ->
+            val descriptor = manager.openDownloadedFile(id)
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                 val digest = MessageDigest.getInstance("SHA-256")
-                java.io.FileInputStream(descriptor.fileDescriptor).use { input ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
                 }
                 digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true)
             }
