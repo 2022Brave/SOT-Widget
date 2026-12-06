@@ -51,6 +51,17 @@ object SotWidgetRenderer {
 
             views.setTextViewText(R.id.period_label, SotCalculator.modeLabel(mode).uppercase())
             if (kind == Kind.CARD) {
+                val options = manager.getAppWidgetOptions(id)
+                val availableWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                val availableHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                val narrow = availableWidth in 1..279
+                val short = availableHeight in 1..134
+                // Keep the information hierarchy intact while removing elements that cannot breathe.
+                views.setViewVisibility(R.id.widget_ring, if (narrow || short) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_cycle, if (narrow || short) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_refresh, if (narrow || short) View.GONE else View.VISIBLE)
+                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (narrow) 21f else 24f)
+                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (narrow) 21f else 24f)
                 views.setTextColor(R.id.widget_title, colors.primary)
                 views.setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
                 views.setTextColor(R.id.today_metric, colors.secondary)
@@ -79,7 +90,13 @@ object SotWidgetRenderer {
             }
 
             val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
-            if (kind != Kind.COMPACT) views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+            if (kind != Kind.COMPACT) {
+                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+                if (kind == Kind.RING) {
+                    views.setTextColor(R.id.widget_goal_label, colors.secondary)
+                    views.setTextColor(R.id.widget_ring_center, colors.primary)
+                }
+            }
 
             val open = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

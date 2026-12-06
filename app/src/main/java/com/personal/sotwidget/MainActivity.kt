@@ -65,6 +65,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate()
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         buildScreen()
     }
 
@@ -99,8 +105,8 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(30), dp(24), dp(28))
-            setBackgroundColor(Color.rgb(0, 0, 0))
+            setPadding(dp(22), dp(22), dp(22), dp(28))
+            setBackgroundColor(Color.BLACK)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -283,7 +289,8 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(4))
             })
         }
-        content.addView(trackingGroup)
+        content.addView(trackingGroup, marginParams(bottom = 8))
+        styleOptionGroup(trackingGroup)
         content.addView(TextView(this).apply {
             text = "Full-charge tracking starts when the phone is connected to power at 100%. The app checks periodically while a widget is installed."
             textSize = 11f
@@ -317,7 +324,8 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(4))
             })
         }
-        content.addView(themeGroup)
+        content.addView(themeGroup, marginParams(bottom = 18))
+        styleOptionGroup(themeGroup)
 
         content.addView(sectionLabel("ACCENT COLOUR"))
         val accentGroup = RadioGroup(this).apply {
@@ -347,7 +355,8 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(4))
             })
         }
-        content.addView(accentGroup)
+        content.addView(accentGroup, marginParams(bottom = 18))
+        styleOptionGroup(accentGroup)
 
         content.addView(sectionLabel("WIDGET CORNERS"))
         val cornerGroup = RadioGroup(this).apply {
@@ -372,7 +381,8 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(4))
             })
         }
-        content.addView(cornerGroup)
+        content.addView(cornerGroup, marginParams(bottom = 18))
+        styleOptionGroup(cornerGroup)
 
         content.addView(TextView(this).apply {
             text = "SOT Widget reads Android's system screen-interactive events. No always-on foreground service is used."
@@ -393,6 +403,33 @@ class MainActivity : Activity() {
             for (index in 0 until group.childCount) addTactileFeedback(group.getChildAt(index))
         }
         refreshScreen()
+    }
+
+    private fun styleOptionGroup(group: RadioGroup) {
+        group.setPadding(dp(10), dp(8), dp(10), dp(8))
+        group.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xFF0B0E13.toInt())
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), 0xFF202630.toInt())
+        }
+        for (index in 0 until group.childCount) {
+            val option = group.getChildAt(index)
+            option.minimumHeight = dp(48)
+            option.setPadding(dp(12), dp(9), dp(12), dp(9))
+            option.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF11161D.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0xFF252D38.toInt())
+            }
+            val params = option.layoutParams as? RadioGroup.LayoutParams
+                ?: RadioGroup.LayoutParams(
+                    RadioGroup.LayoutParams.MATCH_PARENT,
+                    RadioGroup.LayoutParams.WRAP_CONTENT
+                )
+            params.width = RadioGroup.LayoutParams.MATCH_PARENT
+            params.bottomMargin = dp(5)
+            option.layoutParams = params
+        }
     }
 
     private fun animateContent(container: LinearLayout) {
@@ -441,7 +478,7 @@ class MainActivity : Activity() {
         val border = if (light) Color.rgb(226, 232, 240) else if (glass) 0x66FFFFFF else Color.rgb(31, 31, 31)
         heroCard.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            if (glass) intArrayOf(0xCC334155.toInt(), 0xAA111827.toInt()) else intArrayOf(bg, bg)
+            if (glass) intArrayOf(0xF01B2734.toInt(), 0xE8111822.toInt()) else intArrayOf(bg, bg)
         ).apply {
             cornerRadius = dp(30).toFloat()
             setStroke(dp(1), border)
