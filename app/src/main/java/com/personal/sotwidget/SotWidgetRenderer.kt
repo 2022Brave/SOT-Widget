@@ -36,7 +36,6 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
-            if (kind == Kind.COMPACT) views.setTextColor(R.id.accent_dot, accent)
 
             if (!hasAccess || missingCharge) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
