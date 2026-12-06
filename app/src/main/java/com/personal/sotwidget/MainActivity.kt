@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var activeDot: View
     private lateinit var screenContent: LinearLayout
     private lateinit var widgetPreviewContainer: LinearLayout
+    private lateinit var weeklyTrend: WeeklyTrendView
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
     private lateinit var updateButton: Button
