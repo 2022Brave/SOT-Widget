@@ -358,6 +358,7 @@ class MainActivity : Activity() {
                 WidgetPreferences.setAccent(this@MainActivity, accent)
                 applyHeroTheme()
                 heroOrb.setProgress(currentDailyProgress(), true)
+                renderWidgetPreviews()
                 WidgetUpdater.refresh(this@MainActivity)
             }
         }
