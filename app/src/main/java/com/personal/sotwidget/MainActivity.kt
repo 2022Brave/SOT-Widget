@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var screenContent: LinearLayout
     private lateinit var widgetPreviewContainer: LinearLayout
     private lateinit var weeklyTrend: WeeklyTrendView
+    private lateinit var appUsageContainer: LinearLayout
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
     private lateinit var updateButton: Button
@@ -288,6 +289,11 @@ class MainActivity : Activity() {
             setData(emptyList(), accentColor(), SotCalculator.hasUsageAccess(this@MainActivity))
         }
         content.addView(weeklyTrend, marginParams(top = 4, bottom = 22))
+
+        content.addView(sectionLabel("APP USAGE TODAY"))
+        appUsageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(appUsageContainer, marginParams(top = 5, bottom = 22))
+        renderAppUsage(emptyList(), SotCalculator.hasUsageAccess(this))
 
         content.addView(sectionLabel("TRACKING PERIOD"))
         trackingGroup = RadioGroup(this).apply {
@@ -967,6 +973,7 @@ class MainActivity : Activity() {
         appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
         refreshLiveValue()
         loadWeeklyTrend()
+        loadAppUsage()
         WidgetUpdater.refresh(this)
     }
 
@@ -984,6 +991,114 @@ class MainActivity : Activity() {
         }
     }
 
+
+
+    private fun loadAppUsage() {
+        if (!::appUsageContainer.isInitialized) return
+        if (!SotCalculator.hasUsageAccess(this)) {
+            renderAppUsage(emptyList(), false)
+            return
+        }
+        renderAppUsage(emptyList(), true)
+        Thread {
+            val result = try { SotCalculator.todayAppUsage(this, 6) } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (::appUsageContainer.isInitialized) renderAppUsage(result, true)
+            }
+        }.start()
+    }
+
+    private fun renderAppUsage(items: List<SotCalculator.AppUsage>, access: Boolean) {
+        if (!::appUsageContainer.isInitialized) return
+        appUsageContainer.removeAllViews()
+        val theme = WidgetPreferences.theme(this)
+        val light = theme == WidgetPreferences.LIGHT
+        val surface = when (theme) {
+            WidgetPreferences.LIGHT -> Color.WHITE
+            WidgetPreferences.LIQUID_GLASS -> Color.rgb(25, 37, 51)
+            WidgetPreferences.NEO_PIXEL -> Color.rgb(5, 19, 15)
+            WidgetPreferences.LUMINOUS -> Color.rgb(29, 20, 48)
+            else -> Color.rgb(11, 14, 19)
+        }
+        val primary = if (light) Color.rgb(15, 23, 42) else Color.rgb(245, 247, 250)
+        val secondary = if (light) Color.rgb(82, 96, 116) else Color.rgb(145, 158, 174)
+        val accent = accentColor()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(surface); cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), if (light) Color.rgb(224, 231, 240) else 0x33FFFFFF)
+            }
+        }
+        if (!access) {
+            card.addView(TextView(this).apply {
+                text = "Usage Access is needed to show app-wise foreground time."
+                textSize = 12f; setTextColor(secondary)
+            })
+        } else if (items.isEmpty()) {
+            card.addView(TextView(this).apply {
+                text = "No app usage recorded yet today."
+                textSize = 12f; setTextColor(secondary)
+            })
+        } else {
+            val maxDuration = items.maxOf { it.totalMillis }.coerceAtLeast(1L)
+            items.forEachIndexed { index, item ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, if (index == 0) 0 else dp(12), 0, dp(10))
+                }
+                val labels = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                labels.addView(TextView(this@MainActivity).apply {
+                    text = item.appName; textSize = 13f
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(primary)
+                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                labels.addView(TextView(this@MainActivity).apply {
+                    text = formatDuration(item.totalMillis); textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(secondary)
+                })
+                row.addView(labels)
+                val track = android.widget.FrameLayout(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(if (light) 0xFFE8EDF4.toInt() else 0xFF26313D.toInt())
+                        cornerRadius = dp(5).toFloat()
+                    }
+                }
+                val fill = View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(accent); cornerRadius = dp(5).toFloat()
+                    }
+                }
+                track.addView(fill, android.widget.FrameLayout.LayoutParams(
+                    0, dp(5), Gravity.START or Gravity.CENTER_VERTICAL
+                ).apply {
+                    width = (resources.displayMetrics.widthPixels - dp(74)) *
+                        (item.totalMillis.toFloat() / maxDuration).coerceIn(0f, 1f).toInt()
+                })
+                row.addView(track, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(5)
+                ).apply { topMargin = dp(8) })
+                card.addView(row)
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = "Foreground time today · separate from total screen-on time"
+            textSize = 10f; setTextColor(secondary); setPadding(0, dp(7), 0, 0)
+        })
+        appUsageContainer.addView(card)
+    }
+
+    private fun formatDuration(milliseconds: Long): String {
+        val totalSeconds = milliseconds / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        return if (hours > 0L) String.format(java.util.Locale.getDefault(), "%dh %02dm", hours, minutes)
+        else String.format(java.util.Locale.getDefault(), "%dm", minutes)
+    }
 
     private fun loadWeeklyTrend() {
         if (!::weeklyTrend.isInitialized) return

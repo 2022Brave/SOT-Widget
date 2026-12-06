@@ -107,6 +107,32 @@ object SotCalculator {
         return total.coerceAtLeast(0L)
     }
 
+    data class AppUsage(val packageName: String, val appName: String, val totalMillis: Long)
+
+    /** Today's foreground duration per app. This is app usage, not total screen-on time. */
+    fun todayAppUsage(context: Context, limit: Int = 6): List<AppUsage> {
+        if (!hasUsageAccess(context) || limit < 1) return emptyList()
+        val now = System.currentTimeMillis()
+        val start = midnight(now)
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val stats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now)
+        val packageManager = context.packageManager
+        return stats.asSequence()
+            .filter { it.totalTimeInForeground > 0L && it.packageName != context.packageName }
+            .groupBy { it.packageName }
+            .mapNotNull { (packageName, entries) ->
+                val duration = entries.sumOf { it.totalTimeInForeground }
+                if (duration <= 0L) null else {
+                    val label = try {
+                        packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString()
+                    } catch (_: Exception) { packageName.substringAfterLast('.') }
+                    AppUsage(packageName, label, duration)
+                }
+            }
+            .sortedByDescending { it.totalMillis }
+            .take(limit)
+    }
+
     data class DailySot(val label: String, val totalMillis: Long)
 
     /**
