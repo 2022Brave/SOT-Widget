@@ -126,6 +126,26 @@
                     android:textSize="9sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/battery_metric"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="5dp"
+                    android:text="BATTERY  —  ·  POWER  —  ·  VOLTAGE  —"
+                    android:textColor="#AAB4BE"
+                    android:textSize="8sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/battery_peak_metric"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="2dp"
+                    android:text="PEAK  —  ·  SESSION  —"
+                    android:textColor="#7F8C9A"
+                    android:textSize="8sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
         <LinearLayout

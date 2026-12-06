@@ -57,6 +57,7 @@ object ChargeTracker {
             .putBoolean(WidgetPreferences.KEY_IS_CHARGING, true)
             .putLong(WidgetPreferences.KEY_CHARGING_STARTED_AT, timestamp)
             .commit()
+        BatteryIntelligence.beginSession(context)
     }
 
     private fun finishSession(context: Context, timestamp: Long, countUntrackedEvent: Boolean = false) {
@@ -73,5 +74,6 @@ object ChargeTracker {
             .putLong(WidgetPreferences.KEY_LAST_CHARGE_DURATION, duration)
             .putInt(WidgetPreferences.KEY_CHARGE_CYCLE_COUNT, count + 1)
             .commit()
+        BatteryIntelligence.finishSession(context)
     }
 }

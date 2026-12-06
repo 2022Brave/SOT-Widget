@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var chargeCycleStatus: TextView
     private lateinit var chargeCycleDuration: TextView
     private lateinit var chargeCycleDetails: TextView
+    private lateinit var batteryTelemetry: TextView
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
     private lateinit var updateButton: Button
@@ -78,6 +79,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (::sotValue.isInitialized) refreshLiveValue()
             if (::chargeCycleDuration.isInitialized) refreshChargeCycleCard()
+            if (::batteryTelemetry.isInitialized) refreshBatteryCard()
             handler.postDelayed(this, 1_000L)
         }
     }
@@ -312,6 +314,14 @@ class MainActivity : Activity() {
         chargeCard.addView(chargeCycleDetails)
         content.addView(chargeCard, marginParams(top = 5, bottom = 22))
         refreshChargeCycleCard()
+        content.addView(sectionLabel("BATTERY INTELLIGENCE"))
+        batteryTelemetry = TextView(this).apply {
+            textSize = 12f; setTextColor(Color.rgb(225, 232, 240))
+            setLineSpacing(dp(5).toFloat(), 1f); setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(11, 15, 20)); cornerRadius = dp(22).toFloat(); setStroke(dp(1), Color.rgb(35, 43, 53)) }
+        }
+        content.addView(batteryTelemetry, marginParams(top = 5, bottom = 22))
+        refreshBatteryCard()
 
         content.addView(sectionLabel("LAST 7 DAYS"))
         weeklyTrend = WeeklyTrendView(this).apply {
@@ -1004,6 +1014,7 @@ class MainActivity : Activity() {
         permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
         appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
         refreshLiveValue()
+        refreshBatteryCard()
         loadWeeklyTrend()
         loadAppUsage()
         WidgetUpdater.refresh(this)
@@ -1156,6 +1167,31 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun refreshBatteryCard() {
+        if (!::batteryTelemetry.isInitialized) return
+        val sample = BatteryIntelligence.recordSample(this)
+        val power = sample.powerWatts?.let { String.format(java.util.Locale.getDefault(), "%.1f W", it) } ?: "—"
+        val voltage = if (sample.voltageMv > 0) String.format(java.util.Locale.getDefault(), "%.2f V", sample.voltageMv / 1000f) else "—"
+        val current = sample.currentMa?.let { "$it mA" } ?: "Unavailable"
+        val temperature = sample.temperatureC?.let { String.format(java.util.Locale.getDefault(), "%.1f°C", it) } ?: "Unavailable"
+        val peakEver = BatteryIntelligence.peakEver(this)
+        val peakSession = if (sample.isCharging) BatteryIntelligence.peakThisSession(this) else BatteryIntelligence.peakLastSession(this)
+        val peakEverText = if (peakEver > 0f) String.format(java.util.Locale.getDefault(), "%.1f W", peakEver) else "Collecting data"
+        val peakSessionText = if (peakSession > 0f) String.format(java.util.Locale.getDefault(), "%.1f W", peakSession) else "—"
+        val cycle = if (sample.cycleCount >= 0) sample.cycleCount.toString() else "Not exposed"
+        val chargeCounter = sample.chargeCounterUah?.let { String.format(java.util.Locale.getDefault(), "%.0f mAh", it / 1000f) } ?: "Unavailable"
+        batteryTelemetry.text = buildString {
+            append(if (sample.isCharging) "⚡ CHARGING" else "◉ ON BATTERY"); append("   ·   "); append(if (sample.level >= 0) "${sample.level}%" else "—"); append("\n")
+            append("POWER     $power       VOLTAGE     $voltage\n")
+            append("CURRENT   $current     TEMP        $temperature\n")
+            append("PEAK EVER   $peakEverText\nSESSION PEAK   $peakSessionText\n")
+            append("BATTERY HEALTH   ${sample.healthLabel}\nCYCLE COUNT   $cycle       CHARGE COUNTER   $chargeCounter")
+        }
+        val light = WidgetPreferences.theme(this) == WidgetPreferences.LIGHT
+        val surface = when (WidgetPreferences.theme(this)) { WidgetPreferences.LIGHT -> Color.WHITE; WidgetPreferences.LIQUID_GLASS -> Color.rgb(25,37,51); WidgetPreferences.NEO_PIXEL -> Color.rgb(5,19,15); WidgetPreferences.LUMINOUS -> Color.rgb(29,20,48); else -> Color.rgb(11,14,19) }
+        batteryTelemetry.setTextColor(if (light) Color.rgb(30,41,59) else Color.rgb(225,232,240))
+        batteryTelemetry.background = android.graphics.drawable.GradientDrawable().apply { setColor(surface); cornerRadius=dp(22).toFloat(); setStroke(dp(1), if(light) Color.rgb(224,231,240) else 0x33FFFFFF) }
+    }
     private fun refreshChargeCycleCard() {
         if (!::chargeCycleStatus.isInitialized) return
         val snapshot = ChargeTracker.snapshot(this)

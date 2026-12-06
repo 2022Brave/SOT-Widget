@@ -90,6 +90,19 @@ object SotWidgetRenderer {
                 views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
                 views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
 
+                val battery = BatteryIntelligence.recordSample(context)
+                val batteryPower = battery.powerWatts?.let { String.format(java.util.Locale.getDefault(), "%.1fW", it) } ?: "—"
+                val batteryVoltage = if (battery.voltageMv > 0) String.format(java.util.Locale.getDefault(), "%.1fV", battery.voltageMv / 1000f) else "—"
+                val batteryLevel = if (battery.level >= 0) "${battery.level}%" else "—"
+                val batteryTemp = battery.temperatureC?.let { String.format(java.util.Locale.getDefault(), "%.0f°C", it) } ?: "—"
+                val currentPeak = if (battery.isCharging) BatteryIntelligence.peakThisSession(context) else BatteryIntelligence.peakLastSession(context)
+                val peakEver = BatteryIntelligence.peakEver(context)
+                val peakText = if (peakEver > 0f) String.format(java.util.Locale.getDefault(), "%.1fW", peakEver) else "—"
+                val sessionText = if (currentPeak > 0f) String.format(java.util.Locale.getDefault(), "%.1fW", currentPeak) else "—"
+                views.setTextViewText(R.id.battery_metric, "BATTERY $batteryLevel  ·  ${if (battery.isCharging) batteryPower else "ON BATTERY"}  ·  $batteryVoltage  ·  $batteryTemp")
+                views.setTextViewText(R.id.battery_peak_metric, "PEAK $peakText  ·  SESSION $sessionText")
+                views.setTextColor(R.id.battery_metric, colors.secondary)
+                views.setTextColor(R.id.battery_peak_metric, colors.secondary)
                 val cycle = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
                 val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
