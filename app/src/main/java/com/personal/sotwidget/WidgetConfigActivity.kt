@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 
 class WidgetConfigActivity : Activity() {
@@ -143,6 +144,14 @@ class WidgetConfigActivity : Activity() {
 
         val saveButton = Button(this).apply {
             text = "SAVE WIDGET"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(3, 15, 20))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(0, 217, 245))
+                cornerRadius = 14 * resources.displayMetrics.density
+            }
+            minHeight = (48 * resources.displayMetrics.density).toInt()
             setOnClickListener {
                 val selected = modeGroup.findViewById<RadioButton>(modeGroup.checkedRadioButtonId)
                 val mode = (selected?.tag as? Int) ?: WidgetPreferences.SINCE_MIDNIGHT
@@ -161,6 +170,12 @@ class WidgetConfigActivity : Activity() {
         root.addView(saveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = pad
         })
-        setContentView(root)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, 0, 0, pad / 2)
+            addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        setContentView(scroll)
     }
 }
