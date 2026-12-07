@@ -22,15 +22,15 @@ object SotWidgetRenderer {
         ChargeTracker.syncChargingState(context)
         val battery = BatteryMonitor.read(context)
         val hasAccess = SotCalculator.hasUsageAccess(context)
-        val mode = WidgetPreferences.trackingMode(context)
-        val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
-        val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
         val accent = accentColor(WidgetPreferences.accent(context))
         val theme = WidgetPreferences.theme(context)
         val colors = palette(theme, accent)
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         ids.forEach { id ->
+            val mode = WidgetPreferences.trackingMode(context, id)
+            val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
+            val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
             val views = RemoteViews(context.packageName, layout)
             views.setInt(R.id.widget_root, "setBackgroundResource", backgroundFor(theme, WidgetPreferences.corner(context), kind))
             views.setTextColor(R.id.period_label, colors.accent)
@@ -90,6 +90,7 @@ object SotWidgetRenderer {
                     String.format(Locale.US, "%.2fV", battery.voltageV) + " · " + current +
                         " · SESSION PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.currentSessionPeak(context)))
                 val cycle = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
                 val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
