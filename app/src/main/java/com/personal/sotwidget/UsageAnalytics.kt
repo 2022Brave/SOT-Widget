@@ -76,4 +76,28 @@ object UsageAnalytics {
             AppSot(label, entry.key, entry.value)
         }
     }
+    fun dailyAppUsage(context: Context, packageName: String): List<DailySot> {
+        if (!SotCalculator.hasUsageAccess(context)) return emptyList()
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val now = System.currentTimeMillis()
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val formatter = SimpleDateFormat("EEE", Locale.getDefault())
+        return (0 until 7).map { offset ->
+            val day = (calendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset - 6) }
+            val start = day.timeInMillis
+            val end = minOf(start + 24L * 60L * 60L * 1000L, now)
+            val millis = if (end <= start) 0L else manager
+                .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+                .filter { it.packageName == packageName }
+                .sumOf { it.totalTimeInForeground }
+            DailySot(formatter.format(Date(start)), millis)
+        }
+    }
+
 }
