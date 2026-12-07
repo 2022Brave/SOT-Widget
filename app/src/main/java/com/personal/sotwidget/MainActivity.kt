@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(14)) }
         header.addView(text("SOT  /  BATTERY INTELLIGENCE", 10, accent(), true))
-        header.addView(text("Your battery. Clearly understood.", 25, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
+        header.addView(text("Know every charge.", 25, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
         status = text("Live device telemetry", 12, muted(), false)
         header.addView(status)
         root.addView(header)
