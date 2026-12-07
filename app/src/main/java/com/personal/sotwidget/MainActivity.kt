@@ -201,8 +201,7 @@ class MainActivity : Activity() {
         val top = UsageAnalytics.topApps(this, 12)
         if (top.isEmpty()) apps.addView(text("No app usage records are available for this period yet.", 12, muted(), false))
         top.forEachIndexed { index, app ->
-            metric(apps, SotCalculator.formattedTime(app.millis), (index + 1).toString() + ".  " + app.name,
-                16, primary(), null)
+            apps.addView(appUsageRow(index + 1, app))
         }
         apps.addView(text("App totals come from Android UsageStats and may differ slightly from the phone's Digital Wellbeing totals.", 11, muted(), false).apply {
             setPadding(0, dp(8), 0, 0)
@@ -524,6 +523,37 @@ class MainActivity : Activity() {
         put("battery_counter", if (b.chargeCounterUah > 0) String.format(Locale.US, "%.0f mAh", b.chargeCounterUah / 1000f) else "Not exposed")
     }
 
+    private fun appUsageRow(rank: Int, app: AppSot): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = app.name
+            try {
+                val info = packageManager.getApplicationInfo(app.packageName, 0)
+                setImageDrawable(packageManager.getApplicationIcon(info))
+            } catch (_: Exception) {
+                setImageResource(android.R.drawable.sym_def_app_icon)
+            }
+        }
+        row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)))
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        details.addView(text("$rank.  ${app.name}", 13, primary(), true))
+        details.addView(text(app.packageName, 10, muted(), false).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(4), 0, 0)
+        })
+        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text(SotCalculator.formattedTime(app.millis), 12, accent(), true))
+        return row
+    }
     private fun put(tag: String, value: String) { host.findViewWithTag<TextView>(tag)?.text = value }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
