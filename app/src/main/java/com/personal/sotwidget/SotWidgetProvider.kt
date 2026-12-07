@@ -12,6 +12,11 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) { super.onEnabled(context); WidgetUpdater.schedule(context) }
     override fun onDisabled(context: Context) { super.onDisabled(context); WidgetUpdater.schedule(context) }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetPreferences.clearWidget(context, it) }
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         WidgetUpdater.schedule(context)
         SotWidgetRenderer.update(context, manager, ids, layoutRes, widgetKind)
