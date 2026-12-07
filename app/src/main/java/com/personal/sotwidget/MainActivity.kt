@@ -80,6 +80,10 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.post(tick)
         WidgetUpdater.refresh(this)
+        if (UpdateManager.savedTargetVersionCode(this) > 0 &&
+            BuildConfig.VERSION_CODE >= UpdateManager.savedTargetVersionCode(this)) {
+            UpdateManager.clearDownload(this)
+        }
         if (tab == 4 && ::updateStatus.isInitialized) restoreUpdateState()
     }
 
@@ -463,8 +467,8 @@ class MainActivity : Activity() {
                 }
                 try {
                     UpdateManager.launchInstaller(this, id)
-                    UpdateManager.clearDownload(this)
-                    updateStatus.text = "Android installer opened · confirm update"
+                    // Keep the verified download until the new version is actually running.
+                    // If the user cancels Android's installer, the Install action remains available.
                     updateButton.text = "Installer opened"
                 } catch (e: Exception) {
                     updateStatus.text = "Could not open installer"; updateNotes.text = e.message ?: "Try again."
