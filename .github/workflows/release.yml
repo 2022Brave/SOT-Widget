@@ -75,6 +75,30 @@ jobs:
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           gradle assembleRelease -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE"
 
+      - name: Verify signing certificate matches the existing installed release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found."
+            exit 1
+          fi
+          OLD_URL="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/2022Brave/SOT-Widget/releases/tags/v1.0.0 | jq -r '.assets[] | select(.name == "app-release.apk") | .browser_download_url' | head -n 1)"
+          if [ -z "$OLD_URL" ] || [ "$OLD_URL" = "null" ]; then
+            echo "::error::Could not locate the previously published v1.0.0 APK."
+            exit 1
+          fi
+          curl -fsSL "$OLD_URL" -o "$RUNNER_TEMP/sot-widget-v1.0.0.apk"
+          OLD_CERT="$("$APKSIGNER" verify --print-certs "$RUNNER_TEMP/sot-widget-v1.0.0.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+          NEW_CERT="$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+          if [ -z "$OLD_CERT" ] || [ -z "$NEW_CERT" ] || [ "$OLD_CERT" != "$NEW_CERT" ]; then
+            echo "::error::The new APK signing certificate does not match v1.0.0. Do not install or publish this build."
+            exit 1
+          fi
+          echo "Signing certificate matches the existing v1.0.0 release."
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
