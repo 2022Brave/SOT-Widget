@@ -41,11 +41,10 @@ object SotWidgetRenderer {
             val heightDp = maxOf(minHeight, maxHeight)
             fun createViews(widthDp: Int, heightDp: Int): RemoteViews {
             // Choose the horizontal dashboard only when this concrete size is short and wide.
-            val selectedLayout = if (kind == Kind.CARD && widthDp >= 230 && heightDp in 1..115)
-                R.layout.widget_sot_wide else layout
+            val selectedLayout = layout
             val views = RemoteViews(context.packageName, selectedLayout)
-            views.setFloat(R.id.widget_background, "setAlpha", WidgetPreferences.opacity(context, id) / 100f)
-            views.setInt(R.id.widget_background, "setBackgroundResource", backgroundFor(theme, corner, kind))
+            // Keep RemoteViews updates limited to standard, launcher-safe actions.
+            // Background styling remains defined by each widget XML layout.
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
@@ -154,18 +153,9 @@ object SotWidgetRenderer {
             // Android 12+ launchers can provide the actual supported widget sizes.
             // Build one complete RemoteViews per size so the launcher can select the
             // correct 4x1 horizontal or taller dashboard without guessing from a range.
-            val supportedSizes = options.getParcelableArrayList<android.util.SizeF>(
-                AppWidgetManager.OPTION_APPWIDGET_SIZES
-            )
-            val views = if (kind == Kind.CARD && !supportedSizes.isNullOrEmpty()) {
-                val responsive = LinkedHashMap<android.util.SizeF, RemoteViews>()
-                supportedSizes.distinct().take(16).forEach { size ->
-                    responsive[size] = createViews(size.width.toInt(), size.height.toInt())
-                }
-                RemoteViews(responsive)
-            } else {
-                createViews(widthDp, heightDp)
-            }
+            // Use one conservative RemoteViews tree for all launchers. Some OEM
+            // launchers reject size-mapped RemoteViews even when the layouts compile.
+            val views = createViews(widthDp, heightDp)
             manager.updateAppWidget(id, views)
         }
     }
