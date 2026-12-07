@@ -75,7 +75,8 @@ object SotWidgetRenderer {
                 // Launcher options are reported in dp. Use the actual resize envelope
                 // to keep the 4x1 horizontal layout distinct from the 4x2 dashboard.
                 val compact = widthDp in 1..179
-                val short = heightDp in 1..99
+                val wide = selectedLayout == R.layout.widget_sot_wide
+                val short = heightDp in 1..99 && !wide
                 val reduced = compact || short
                 views.setViewVisibility(R.id.widget_ring, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.widget_cycle, if (reduced) View.GONE else View.VISIBLE)
@@ -108,10 +109,11 @@ object SotWidgetRenderer {
                     else SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
                 views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
                 views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
-                val line = if (battery.plugged != 0)
-                    "CHARGING " + String.format(Locale.US, "%.1fW", battery.powerW) + " · PEAK " +
-                        String.format(Locale.US, "%.1fW", ChargeTracker.peakEver(context)) + " · " + battery.level + "%"
-                else "BATTERY " + battery.level + "% · PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.peakEver(context))
+                val line = (if (battery.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING)
+                    "CHARGING " + String.format(Locale.US, "%.1fW", battery.powerW)
+                else if (battery.plugged != 0) "PLUGGED · " + battery.level + "%"
+                else "BATTERY " + battery.level + "%") +
+                    " · PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.peakEver(context))
                 views.setTextViewText(R.id.battery_summary, line)
                 val current = if (battery.currentUa == -1) "CURRENT n/a" else String.format(Locale.US, "%.0fmA", battery.currentMa)
                 views.setTextViewText(R.id.battery_detail,
@@ -134,6 +136,7 @@ object SotWidgetRenderer {
                 val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
                 val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
+                views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
             }
             val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
