@@ -23,17 +23,18 @@ object SotWidgetRenderer {
         val battery = BatteryMonitor.read(context)
         val hasAccess = SotCalculator.hasUsageAccess(context)
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
-        val accent = accentColor(WidgetPreferences.accent(context))
-        val theme = WidgetPreferences.theme(context)
-        val colors = palette(theme, accent)
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         ids.forEach { id ->
+            val theme = WidgetPreferences.theme(context, id)
+            val accent = accentColor(WidgetPreferences.accent(context, id))
+            val corner = WidgetPreferences.corner(context, id)
+            val colors = palette(theme, accent)
             val mode = WidgetPreferences.trackingMode(context, id)
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
             val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
             val views = RemoteViews(context.packageName, layout)
             views.setFloat(R.id.widget_background, "setAlpha", WidgetPreferences.opacity(context, id) / 100f)
-            views.setInt(R.id.widget_background, "setBackgroundResource", backgroundFor(theme, WidgetPreferences.corner(context), kind))
+            views.setInt(R.id.widget_background, "setBackgroundResource", backgroundFor(theme, corner, kind))
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
@@ -115,8 +116,13 @@ object SotWidgetRenderer {
                 views.setTextViewText(R.id.battery_extra,
                     temperature + " · HEALTH " + BatteryMonitor.healthLabel(battery.health).uppercase(Locale.US) +
                         " · CYCLES " + cycles)
-                views.setTextViewText(R.id.widget_status,
-                    if (battery.plugged != 0) "● CHARGING" else "● ON BATTERY")
+                val chargeStatus = when (battery.status) {
+                    android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "● CHARGING"
+                    android.os.BatteryManager.BATTERY_STATUS_FULL -> "● FULL"
+                    android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "● PLUGGED · IDLE"
+                    else -> if (battery.plugged != 0) "● PLUGGED" else "● ON BATTERY"
+                }
+                views.setTextViewText(R.id.widget_status, chargeStatus)
                 val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
                 val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
