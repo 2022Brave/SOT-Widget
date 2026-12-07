@@ -465,7 +465,10 @@ class MainActivity : Activity() {
         when (state?.status) {
             DownloadManager.STATUS_SUCCESSFUL -> {
                 updateStatus.text = "Downloaded update is ready"
-                updateButton.text = "Install update"; updateButton.setOnClickListener { installUpdate(id) }
+                updateProgress.visibility = View.GONE
+                updateButton.text = "Install update"
+                updateButton.isEnabled = true
+                updateButton.setOnClickListener { installUpdate(id) }
             }
             DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING -> {
                 downloadId = id; updateButton.text = "Downloading…"; updateButton.isEnabled = false
