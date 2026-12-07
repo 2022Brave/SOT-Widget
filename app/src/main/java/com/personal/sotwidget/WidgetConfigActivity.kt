@@ -99,7 +99,7 @@ class WidgetConfigActivity : Activity() {
         opacityLabel.text = "${opacitySlider.progress + 35}%"
         root.addView(opacitySlider)
 
-        root.addView(Button(this).apply {
+        val saveButton = Button(this).apply {
             text = "SAVE WIDGET"
             setOnClickListener {
                 val selected = modeGroup.findViewById<RadioButton>(modeGroup.checkedRadioButtonId)
@@ -110,9 +110,10 @@ class WidgetConfigActivity : Activity() {
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
                 finish()
             }
-        }, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            (it.layoutParams as LinearLayout.LayoutParams).topMargin = pad
         }
+        root.addView(saveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = pad
+        })
         setContentView(root)
     }
 }
