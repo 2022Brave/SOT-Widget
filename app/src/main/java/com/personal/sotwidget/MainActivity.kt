@@ -37,9 +37,17 @@ class MainActivity : Activity() {
     private var cachedBootSot = 0L
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
+    private var previousInteractive: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            val interactiveNow = (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+            if (previousInteractive != interactiveNow) {
+                // Reconcile at display-state transitions so an off-screen interval is never
+                // accidentally counted as screen-on time when the display wakes.
+                sotReconciledAt = 0L
+                previousInteractive = interactiveNow
+            }
             ChargeTracker.syncChargingState(this@MainActivity)
             refreshValues()
             handler.postDelayed(this, 1_000L)
@@ -65,6 +73,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        previousInteractive = null
+        sotReconciledAt = 0L
         ChargeTracker.syncChargingState(this)
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
         handler.removeCallbacks(tick)

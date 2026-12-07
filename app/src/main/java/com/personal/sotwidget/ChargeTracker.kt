@@ -32,10 +32,11 @@ object ChargeTracker {
     @Synchronized
     fun syncChargingState(context: Context) {
         val snapshot = BatteryMonitor.read(context)
-        if (snapshot.plugged != 0) {
+        if (isActivelyCharging(snapshot)) {
             if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
             sample(context, snapshot)
         } else if (prefs(context).getLong(KEY_SESSION_START, 0L) > 0L) {
+            // Finish at the actual charging-stop/full state, even if the cable remains connected.
             finishSession(context, snapshot.level)
         }
     }
@@ -57,7 +58,7 @@ object ChargeTracker {
     @Synchronized
     fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         val p = prefs(context)
-        if (snapshot.plugged == 0) {
+        if (!isActivelyCharging(snapshot)) {
             if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level)
             return
         }
@@ -74,6 +75,11 @@ object ChargeTracker {
                 .apply()
         }
     }
+
+    private fun isActivelyCharging(snapshot: BatterySnapshot): Boolean =
+        snapshot.plugged != 0 &&
+            (snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+             snapshot.status == android.os.BatteryManager.BATTERY_STATUS_UNKNOWN)
 
     private fun beginSession(context: Context, snapshot: BatterySnapshot) {
         val p = prefs(context)
