@@ -73,6 +73,8 @@ object SotWidgetRenderer {
                 views.setViewVisibility(R.id.widget_refresh, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_summary, if (short) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_detail, if (reduced) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.today_metric, if (short) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.period_metric, if (short) View.GONE else View.VISIBLE)
                 views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
                 views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
                 views.setTextColor(R.id.widget_title, colors.primary)
