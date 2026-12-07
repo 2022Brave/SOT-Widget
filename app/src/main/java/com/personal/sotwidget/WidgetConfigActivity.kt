@@ -19,6 +19,9 @@ class WidgetConfigActivity : Activity() {
     private lateinit var opacityLabel: TextView
     private lateinit var opacitySlider: SeekBar
     private lateinit var modeGroup: RadioGroup
+    private lateinit var themeGroup: RadioGroup
+    private lateinit var accentGroup: RadioGroup
+    private lateinit var cornerGroup: RadioGroup
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +75,45 @@ class WidgetConfigActivity : Activity() {
         modeGroup.check(WidgetPreferences.trackingMode(this, widgetId) + 1)
         root.addView(modeGroup, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
+        fun addChoiceGroup(title: String, choices: List<Pair<String, Int>>, selected: Int): RadioGroup {
+            root.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                setTextColor(Color.rgb(0, 217, 245))
+                setPadding(0, pad, 0, 0)
+            })
+            val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+            choices.forEach { (label, value) ->
+                group.addView(RadioButton(this).apply {
+                    id = value + 1
+                    tag = value
+                    text = label
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                })
+            }
+            group.check(selected + 1)
+            root.addView(group, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            return group
+        }
+        themeGroup = addChoiceGroup("WIDGET THEME", listOf(
+            "AMOLED dark" to WidgetPreferences.AMOLED,
+            "Light" to WidgetPreferences.LIGHT,
+            "Liquid Glass" to WidgetPreferences.LIQUID_GLASS
+        ), WidgetPreferences.theme(this, widgetId))
+        accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
+            "Electric cyan" to WidgetPreferences.ACCENT_CYAN,
+            "Emerald" to WidgetPreferences.ACCENT_EMERALD,
+            "Violet" to WidgetPreferences.ACCENT_VIOLET,
+            "Amber" to WidgetPreferences.ACCENT_AMBER
+        ), WidgetPreferences.accent(this, widgetId))
+        cornerGroup = addChoiceGroup("CORNER STYLE", listOf(
+            "Soft" to WidgetPreferences.CORNER_SOFT,
+            "Rounded" to WidgetPreferences.CORNER_ROUNDED,
+            "Pill" to WidgetPreferences.CORNER_PILL
+        ), WidgetPreferences.corner(this, widgetId))
+
         root.addView(TextView(this).apply {
             text = "BACKGROUND OPACITY"
             textSize = 11f
@@ -104,7 +146,12 @@ class WidgetConfigActivity : Activity() {
             setOnClickListener {
                 val selected = modeGroup.findViewById<RadioButton>(modeGroup.checkedRadioButtonId)
                 val mode = (selected?.tag as? Int) ?: WidgetPreferences.SINCE_MIDNIGHT
+                fun selected(group: RadioGroup, fallback: Int): Int =
+                    (group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Int) ?: fallback
                 WidgetPreferences.setTrackingMode(this@WidgetConfigActivity, widgetId, mode)
+                WidgetPreferences.setTheme(this@WidgetConfigActivity, widgetId, selected(themeGroup, WidgetPreferences.AMOLED))
+                WidgetPreferences.setAccent(this@WidgetConfigActivity, widgetId, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
+                WidgetPreferences.setCorner(this@WidgetConfigActivity, widgetId, selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
                 WidgetUpdater.refresh(this@WidgetConfigActivity)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
