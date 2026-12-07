@@ -48,6 +48,17 @@ object SotWidgetRenderer {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sot, "%s", interactive)
             }
             views.setTextViewText(R.id.period_label, SotCalculator.modeLabel(mode))
+            // The period label is the compact, always-visible control on every widget size.
+            // Tapping it cycles only this widget through its three tracking periods.
+            val cycleProvider = when (kind) {
+                Kind.CARD -> SotCardWidgetProvider::class.java
+                Kind.RING -> SotRingWidgetProvider::class.java
+                Kind.COMPACT -> SotCompactWidgetProvider::class.java
+            }
+            val cycle = Intent(context, cycleProvider).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.period_label, cyclePending)
             if (kind == Kind.CARD) {
                 val options = manager.getAppWidgetOptions(id)
                 val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
@@ -93,15 +104,6 @@ object SotWidgetRenderer {
                 views.setTextViewText(R.id.battery_detail,
                     String.format(Locale.US, "%.2fV", battery.voltageV) + " · " + current +
                         " · SESSION PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.currentSessionPeak(context)))
-                val cycleProvider = when (kind) {
-                    Kind.CARD -> SotCardWidgetProvider::class.java
-                    Kind.RING -> SotRingWidgetProvider::class.java
-                    Kind.COMPACT -> SotCompactWidgetProvider::class.java
-                }
-                val cycle = Intent(context, cycleProvider).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
                 val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
                 val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
