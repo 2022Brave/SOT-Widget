@@ -39,8 +39,8 @@ object SotWidgetRenderer {
             val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
             val widthDp = maxOf(minWidth, maxWidth)
             val heightDp = maxOf(minHeight, maxHeight)
-            // The wide 4x1 card has a horizontal information hierarchy; larger cards
-            // retain the vertical dashboard with the full detail stack.
+            fun createViews(widthDp: Int, heightDp: Int): RemoteViews {
+            // Choose the horizontal dashboard only when this concrete size is short and wide.
             val selectedLayout = if (kind == Kind.CARD && widthDp >= 230 && heightDp in 1..115)
                 R.layout.widget_sot_wide else layout
             val views = RemoteViews(context.packageName, selectedLayout)
@@ -149,6 +149,23 @@ object SotWidgetRenderer {
             val open = Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
             val pending = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_root, pending)
+                return views
+            }
+            // Android 12+ launchers can provide the actual supported widget sizes.
+            // Build one complete RemoteViews per size so the launcher can select the
+            // correct 4x1 horizontal or taller dashboard without guessing from a range.
+            val supportedSizes = options.getParcelableArrayList<android.util.SizeF>(
+                AppWidgetManager.OPTION_APPWIDGET_SIZES
+            )
+            val views = if (kind == Kind.CARD && !supportedSizes.isNullOrEmpty()) {
+                val responsive = LinkedHashMap<android.util.SizeF, RemoteViews>()
+                supportedSizes.distinct().take(16).forEach { size ->
+                    responsive[size] = createViews(size.width.toInt(), size.height.toInt())
+                }
+                RemoteViews(responsive)
+            } else {
+                createViews(widthDp, heightDp)
+            }
             manager.updateAppWidget(id, views)
         }
     }
