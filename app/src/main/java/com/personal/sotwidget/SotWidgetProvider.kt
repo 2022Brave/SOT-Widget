@@ -26,8 +26,30 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             ACTION_CYCLE_MODE -> {
-                WidgetPreferences.setTrackingMode(context, (WidgetPreferences.trackingMode(context) + 1) % 3)
-                WidgetUpdater.refresh(context)
+                val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    val next = (WidgetPreferences.trackingMode(context, widgetId) + 1) % 3
+                    WidgetPreferences.setTrackingMode(context, widgetId, next)
+                    val manager = AppWidgetManager.getInstance(context)
+                    val provider = when (this) {
+                        is SotCardWidgetProvider -> SotCardWidgetProvider::class.java
+                        is SotRingWidgetProvider -> SotRingWidgetProvider::class.java
+                        else -> SotCompactWidgetProvider::class.java
+                    }
+                    val kind = when (this) {
+                        is SotCardWidgetProvider -> SotWidgetRenderer.Kind.CARD
+                        is SotRingWidgetProvider -> SotWidgetRenderer.Kind.RING
+                        else -> SotWidgetRenderer.Kind.COMPACT
+                    }
+                    val layout = when (kind) {
+                        SotWidgetRenderer.Kind.CARD -> R.layout.widget_sot_card
+                        SotWidgetRenderer.Kind.RING -> R.layout.widget_sot_ring
+                        SotWidgetRenderer.Kind.COMPACT -> R.layout.widget_sot_compact
+                    }
+                    SotWidgetRenderer.update(context, manager, intArrayOf(widgetId), layout, kind)
+                } else {
+                    WidgetUpdater.refresh(context)
+                }
             }
             ACTION_REFRESH, Intent.ACTION_USER_PRESENT -> WidgetUpdater.refresh(context)
         }
