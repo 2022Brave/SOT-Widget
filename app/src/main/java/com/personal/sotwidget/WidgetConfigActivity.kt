@@ -1,0 +1,118 @@
+package com.personal.sotwidget
+
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.TextView
+
+class WidgetConfigActivity : Activity() {
+    private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    private lateinit var opacityLabel: TextView
+    private lateinit var opacitySlider: SeekBar
+    private lateinit var modeGroup: RadioGroup
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(Color.rgb(5, 9, 14))
+        }
+        root.addView(TextView(this).apply {
+            text = "WIDGET PERSONALISATION"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        root.addView(TextView(this).apply {
+            text = "These settings apply only to this widget on your home screen."
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, pad / 3, 0, pad)
+        })
+
+        root.addView(TextView(this).apply {
+            text = "SCREEN-TIME PERIOD"
+            textSize = 11f
+            setTextColor(Color.rgb(0, 217, 245))
+        })
+        modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val modes = listOf(
+            "Since midnight" to WidgetPreferences.SINCE_MIDNIGHT,
+            "Since phone restart" to WidgetPreferences.SINCE_RESTART,
+            "Since last charge" to WidgetPreferences.SINCE_FULL_CHARGE
+        )
+        modes.forEach { (label, value) ->
+            modeGroup.addView(RadioButton(this).apply {
+                id = value + 1
+                tag = value
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            })
+        }
+        modeGroup.check(WidgetPreferences.trackingMode(this, widgetId) + 1)
+        root.addView(modeGroup, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+        root.addView(TextView(this).apply {
+            text = "BACKGROUND OPACITY"
+            textSize = 11f
+            setTextColor(Color.rgb(0, 217, 245))
+            setPadding(0, pad, 0, 0)
+        })
+        opacityLabel = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+        }
+        root.addView(opacityLabel)
+        opacitySlider = SeekBar(this).apply {
+            max = 65
+            progress = WidgetPreferences.opacity(this@WidgetConfigActivity, widgetId) - 35
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    opacityLabel.text = "${progress + 35}%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        opacityLabel.text = "${opacitySlider.progress + 35}%"
+        root.addView(opacitySlider)
+
+        root.addView(Button(this).apply {
+            text = "SAVE WIDGET"
+            setOnClickListener {
+                val selected = modeGroup.findViewById<RadioButton>(modeGroup.checkedRadioButtonId)
+                val mode = (selected?.tag as? Int) ?: WidgetPreferences.SINCE_MIDNIGHT
+                WidgetPreferences.setTrackingMode(this@WidgetConfigActivity, widgetId, mode)
+                WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
+                WidgetUpdater.refresh(this@WidgetConfigActivity)
+                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                finish()
+            }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            (it.layoutParams as LinearLayout.LayoutParams).topMargin = pad
+        }
+        setContentView(root)
+    }
+}
