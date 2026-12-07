@@ -26,12 +26,17 @@ object ChargeTracker {
     private const val KEY_SESSION_COUNT = "session_count"
     private const val KEY_SESSIONS = "sessions"
     private const val KEY_PROFILES = "charger_profiles"
+    private const val KEY_CYCLE_LAST_LEVEL = "cycle_last_level"
+    private const val KEY_CYCLE_LAST_TIME = "cycle_last_time"
+    private const val KEY_CYCLE_LAST_PLUGGED = "cycle_last_plugged"
+    private const val KEY_CYCLE_DISCHARGED_PERCENT = "cycle_discharged_percent"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
     fun syncChargingState(context: Context) {
         val snapshot = BatteryMonitor.read(context)
+        recordCycleSample(context, snapshot)
         if (isActivelyCharging(snapshot)) {
             if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
             sample(context, snapshot)
@@ -57,6 +62,7 @@ object ChargeTracker {
 
     @Synchronized
     fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        recordCycleSample(context, snapshot)
         val p = prefs(context)
         if (!isActivelyCharging(snapshot)) {
             if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level)
@@ -145,6 +151,46 @@ object ChargeTracker {
         }
         return snapshot.source + " · " + powerBand
     }
+
+
+    /**
+     * Tracks cumulative percentage points discharged while unplugged.
+     * 100 percentage points of discharge = one estimated equivalent full cycle.
+     * Sampling is best-effort and deliberately kept separate from the hardware count.
+     */
+    @Synchronized
+    fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        if (snapshot.level !in 0..100) return
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
+        val previousLevel = p.getInt(KEY_CYCLE_LAST_LEVEL, -1)
+        val previousTime = p.getLong(KEY_CYCLE_LAST_TIME, 0L)
+        val wasPlugged = p.getBoolean(KEY_CYCLE_LAST_PLUGGED, true)
+        val isPlugged = snapshot.plugged != 0
+
+        if (!isPlugged && !wasPlugged && previousLevel in 0..100 &&
+            previousTime > 0L && now > previousTime && now - previousTime <= 24L * 60L * 60L * 1000L) {
+            val discharged = (previousLevel - snapshot.level).coerceAtLeast(0)
+            if (discharged > 0) {
+                val total = p.getFloat(KEY_CYCLE_DISCHARGED_PERCENT, 0f) + discharged.toFloat()
+                p.edit().putFloat(KEY_CYCLE_DISCHARGED_PERCENT, total).apply()
+            }
+        }
+
+        // A plugged sample resets the discharge baseline. The first unplugged sample
+        // establishes a fresh baseline, so charging gains are never counted as discharge.
+        p.edit()
+            .putInt(KEY_CYCLE_LAST_LEVEL, snapshot.level)
+            .putLong(KEY_CYCLE_LAST_TIME, now)
+            .putBoolean(KEY_CYCLE_LAST_PLUGGED, isPlugged)
+            .apply()
+    }
+
+    fun estimatedEquivalentCycles(context: Context): Float =
+        prefs(context).getFloat(KEY_CYCLE_DISCHARGED_PERCENT, 0f).coerceAtLeast(0f) / 100f
+
+    fun estimatedDischargedPercent(context: Context): Float =
+        prefs(context).getFloat(KEY_CYCLE_DISCHARGED_PERCENT, 0f).coerceAtLeast(0f)
 
     fun isChargingSessionActive(context: Context): Boolean = prefs(context).getLong(KEY_SESSION_START, 0L) > 0L
     fun sessionStart(context: Context): Long = prefs(context).getLong(KEY_SESSION_START, 0L)
