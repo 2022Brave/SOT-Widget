@@ -557,7 +557,72 @@ class MainActivity : Activity() {
         })
         row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(text(SotCalculator.formattedTime(app.millis), 12, accent(), true))
+        row.isClickable = true
+        row.isFocusable = true
+        row.setOnClickListener { showAppUsageDetails(app) }
         return row
+    }
+
+    private fun showAppUsageDetails(app: AppSot) {
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            try {
+                val info = packageManager.getApplicationInfo(app.packageName, 0)
+                setImageDrawable(packageManager.getApplicationIcon(info))
+            } catch (_: Exception) {
+                setImageResource(android.R.drawable.sym_def_app_icon)
+            }
+        }
+        heading.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        title.addView(text(app.name, 16, primary(), true))
+        title.addView(text(app.packageName, 10, muted(), false))
+        heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        dialogContent.addView(heading)
+        dialogContent.addView(text(SotCalculator.formattedTime(app.millis), 27, accent(), true).apply {
+            setPadding(0, dp(14), 0, dp(3))
+        })
+        dialogContent.addView(text("TOTAL USAGE · LAST 7 DAYS", 10, muted(), true))
+        val daily = UsageAnalytics.dailyAppUsage(this, app.packageName)
+        daily.forEach { day ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            row.addView(text(day.label, 12, primary(), true), LinearLayout.LayoutParams(dp(52), -2))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = if (app.millis > 0L) ((day.millis * 100L) / app.millis).toInt().coerceIn(0, 100) else 0
+                progressTintList = android.content.res.ColorStateList.valueOf(accent())
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+            }
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(5), 1f))
+            row.addView(text(SotCalculator.formattedTime(day.millis), 11, primary(), true).apply {
+                gravity = Gravity.END
+                setPadding(dp(10), 0, 0, 0)
+            }, LinearLayout.LayoutParams(dp(76), -2))
+            dialogContent.addView(row)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setView(dialogContent)
+            .setPositiveButton("App info") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + app.packageName)))
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
     private fun put(tag: String, value: String) { host.findViewWithTag<TextView>(tag)?.text = value }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
