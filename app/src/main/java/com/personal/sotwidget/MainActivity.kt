@@ -456,10 +456,11 @@ class MainActivity : Activity() {
         updateStatus.text = "Verifying APK checksum…"
         Thread {
             val valid = UpdateManager.verifyDownloadedApk(this, id)
+            val metadataError = if (valid) UpdateManager.verifyDownloadedApkMetadata(this) else null
             runOnUiThread {
-                if (!valid) {
+                if (!valid || metadataError != null) {
                     updateStatus.text = "APK verification failed"
-                    updateNotes.text = "The checksum did not match. The package was not installed."
+                    updateNotes.text = metadataError ?: "The checksum did not match. The package was not installed."
                     updateButton.text = "Download again"; updateButton.isEnabled = true
                     updateButton.setOnClickListener { if (release == null) checkUpdates(true) else downloadUpdate() }
                     UpdateManager.clearDownload(this)
