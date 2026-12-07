@@ -26,6 +26,48 @@ object WidgetPreferences {
     const val SINCE_RESTART = 1
     const val SINCE_FULL_CHARGE = 2
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun widgetModeKey(widgetId: Int) = "widget_tracking_mode_$widgetId"
+    private fun widgetOpacityKey(widgetId: Int) = "widget_opacity_$widgetId"
+    private fun widgetThemeKey(widgetId: Int) = "widget_theme_$widgetId"
+    private fun widgetAccentKey(widgetId: Int) = "widget_accent_$widgetId"
+    private fun widgetCornerKey(widgetId: Int) = "widget_corner_$widgetId"
+    fun trackingMode(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetModeKey(widgetId), trackingMode(context)).coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)
+    fun setTrackingMode(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetModeKey(widgetId), value.coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)).apply()
+    }
+    fun opacity(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetOpacityKey(widgetId), 100).coerceIn(35, 100)
+    fun setOpacity(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetOpacityKey(widgetId), value.coerceIn(35, 100)).apply()
+    }
+    fun theme(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetThemeKey(widgetId), -1).let {
+            if (it in AMOLED..LIQUID_GLASS) it else theme(context)
+        }
+    fun setTheme(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetThemeKey(widgetId), value.coerceIn(AMOLED, LIQUID_GLASS)).apply()
+    }
+    fun accent(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetAccentKey(widgetId), -1).let {
+            if (it in ACCENT_CYAN..ACCENT_AMBER) it else accent(context)
+        }
+    fun setAccent(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetAccentKey(widgetId), value.coerceIn(ACCENT_CYAN, ACCENT_AMBER)).apply()
+    }
+    fun corner(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetCornerKey(widgetId), -1).let {
+            if (it in CORNER_SOFT..CORNER_PILL) it else corner(context)
+        }
+    fun setCorner(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetCornerKey(widgetId), value.coerceIn(CORNER_SOFT, CORNER_PILL)).apply()
+    }
+    fun clearWidget(context: Context, widgetId: Int) {
+        prefs(context).edit()
+            .remove(widgetModeKey(widgetId)).remove(widgetOpacityKey(widgetId))
+            .remove(widgetThemeKey(widgetId)).remove(widgetAccentKey(widgetId))
+            .remove(widgetCornerKey(widgetId)).apply()
+    }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LIQUID_GLASS)).apply() }
     fun accent(context: Context) = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)

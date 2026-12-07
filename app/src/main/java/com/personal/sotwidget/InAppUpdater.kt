@@ -2,6 +2,9 @@ package com.personal.sotwidget
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ClipData
+import android.content.pm.PackageManager
+import java.io.File
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -31,6 +34,8 @@ object UpdateManager {
     private const val PREFS = "sot_widget_app_updates"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_SHA256 = "download_sha256"
+    private const val KEY_TARGET_VERSION_CODE = "download_target_version_code"
+    private const val KEY_DOWNLOAD_FILE_NAME = "download_file_name"
 
     fun checkLatest(context: Context, callback: (AppRelease?, String?) -> Unit) {
         Thread {
@@ -87,6 +92,7 @@ object UpdateManager {
     }
 
     fun enqueueDownload(context: Context, release: AppRelease): Long {
+        val fileName = "sot-widget-${release.versionName}-${System.currentTimeMillis()}.apk"
         val request = DownloadManager.Request(Uri.parse(release.downloadUrl)).apply {
             setTitle("SOT Widget ${release.versionName}")
             setDescription("Downloading app update")
@@ -97,7 +103,7 @@ object UpdateManager {
             setDestinationInExternalFilesDir(
                 context,
                 Environment.DIRECTORY_DOWNLOADS,
-                "sot-widget-${release.versionName}.apk"
+                fileName
             )
         }
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -105,12 +111,17 @@ object UpdateManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putLong(KEY_DOWNLOAD_ID, id)
             .putString(KEY_SHA256, release.sha256)
+            .putInt(KEY_TARGET_VERSION_CODE, release.versionCode)
+            .putString(KEY_DOWNLOAD_FILE_NAME, fileName)
             .apply()
         return id
     }
 
     fun savedDownloadId(context: Context): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_DOWNLOAD_ID, -1L)
+
+    fun savedTargetVersionCode(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_TARGET_VERSION_CODE, 0)
 
     fun downloadState(context: Context, id: Long): UpdateDownloadState? {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -146,12 +157,59 @@ object UpdateManager {
         }
     }
 
+    /**
+     * Confirms the downloaded archive is an update for this exact installed app,
+     * has the expected version code, and is signed by the currently installed key.
+     */
+    fun verifyDownloadedApkMetadata(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val fileName = prefs.getString(KEY_DOWNLOAD_FILE_NAME, null)
+            ?: return "The downloaded APK file name is missing."
+        val expectedVersion = prefs.getInt(KEY_TARGET_VERSION_CODE, 0)
+        val apkFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
+        if (!apkFile.isFile || apkFile.length() <= 0L) return "The downloaded APK file cannot be found."
+
+        return try {
+            val archive = context.packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES
+            ) ?: return "Android could not read the downloaded APK."
+            if (archive.packageName != context.packageName) {
+                return "This APK belongs to a different application. Installation was blocked."
+            }
+            if (archive.longVersionCode != expectedVersion.toLong()) {
+                return "The APK version does not match the release metadata. Installation was blocked."
+            }
+            val installed = context.packageManager.getPackageInfo(
+                context.packageName, PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            val archiveSigners = archive.signingInfo?.apkContentsSigners
+                ?: return "The APK signing certificate could not be read."
+            val installedSigners = installed.signingInfo?.apkContentsSigners
+                ?: return "The installed app signing certificate could not be read."
+            val archiveDigests = archiveSigners.map { signer ->
+                MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            }.toSet()
+            val installedDigests = installedSigners.map { signer ->
+                MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            }.toSet()
+            if (archiveDigests != installedDigests) {
+                return "The APK signing identity does not match the installed app. Installation was blocked."
+            }
+            null
+        } catch (error: Exception) {
+            error.message ?: "Unable to validate the APK package metadata."
+        }
+    }
+
     fun launchInstaller(context: Context, id: Long) {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val apkUri = manager.getUriForDownloadedFile(id)
             ?: throw IllegalStateException("The downloaded APK is no longer available.")
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")
+            clipData = ClipData.newRawUri("SOT Widget update", apkUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
@@ -161,6 +219,8 @@ object UpdateManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_DOWNLOAD_ID)
             .remove(KEY_SHA256)
+            .remove(KEY_TARGET_VERSION_CODE)
+            .remove(KEY_DOWNLOAD_FILE_NAME)
             .apply()
     }
 

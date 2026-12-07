@@ -93,7 +93,7 @@ object ChargeTracker {
             .putLong(KEY_SESSION_START, System.currentTimeMillis())
             .putInt(KEY_START_LEVEL, snapshot.level)
             .putFloat(KEY_SESSION_PEAK, snapshot.powerW)
-            .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot))
+            .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot, snapshot.powerW))
             .apply()
     }
 

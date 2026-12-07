@@ -80,6 +80,10 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.post(tick)
         WidgetUpdater.refresh(this)
+        if (UpdateManager.savedTargetVersionCode(this) > 0 &&
+            BuildConfig.VERSION_CODE >= UpdateManager.savedTargetVersionCode(this)) {
+            UpdateManager.clearDownload(this)
+        }
         if (tab == 4 && ::updateStatus.isInitialized) restoreUpdateState()
     }
 
@@ -201,8 +205,7 @@ class MainActivity : Activity() {
         val top = UsageAnalytics.topApps(this, 12)
         if (top.isEmpty()) apps.addView(text("No app usage records are available for this period yet.", 12, muted(), false))
         top.forEachIndexed { index, app ->
-            metric(apps, SotCalculator.formattedTime(app.millis), (index + 1).toString() + ".  " + app.name,
-                16, primary(), null)
+            apps.addView(appUsageRow(index + 1, app))
         }
         apps.addView(text("App totals come from Android UsageStats and may differ slightly from the phone's Digital Wellbeing totals.", 11, muted(), false).apply {
             setPadding(0, dp(8), 0, 0)
@@ -276,58 +279,93 @@ class MainActivity : Activity() {
     }
 
     private fun settingsPage() {
-        val tracking = card()
-        tracking.addView(text("SCREEN-TIME TRACKING", 10, muted(), true))
-        option(tracking, "Since midnight", WidgetPreferences.SINCE_MIDNIGHT)
-        option(tracking, "Since phone restart", WidgetPreferences.SINCE_RESTART)
-        option(tracking, "Since last charge", WidgetPreferences.SINCE_FULL_CHARGE)
-        tracking.addView(text("A charge period ends when charging stops or the cable is disconnected. Even a short plug-in session creates a new boundary.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
-        host.addView(tracking, params(0, 12))
-
-        val appearance = card()
-        appearance.addView(text("APP & WIDGET APPEARANCE", 10, muted(), true))
-        listOf("Obsidian AMOLED" to WidgetPreferences.AMOLED, "Light" to WidgetPreferences.LIGHT, "Liquid Glass" to WidgetPreferences.LIQUID_GLASS).forEach {
-            settingChoice(appearance, it.first, WidgetPreferences.theme(this) == it.second) {
-                WidgetPreferences.setTheme(this, it.second); WidgetUpdater.refresh(this); showTab()
-            }
+        val tracking = settingsSection("SCREEN-TIME TRACKING", true) { body ->
+            option(body, "Since midnight", WidgetPreferences.SINCE_MIDNIGHT)
+            option(body, "Since phone restart", WidgetPreferences.SINCE_RESTART)
+            option(body, "Since last charge", WidgetPreferences.SINCE_FULL_CHARGE)
+            body.addView(text("A charge period ends as soon as charging stops or the cable is disconnected. Even a brief top-up starts a fresh period.", 11, muted(), false).apply {
+                setPadding(dp(4), dp(8), dp(4), 0)
+            })
         }
-        separator(appearance)
-        appearance.addView(text("ACCENT COLOUR", 10, muted(), true))
-        listOf("Electric Cyan" to WidgetPreferences.ACCENT_CYAN, "Emerald" to WidgetPreferences.ACCENT_EMERALD,
-            "Violet" to WidgetPreferences.ACCENT_VIOLET, "Amber" to WidgetPreferences.ACCENT_AMBER).forEach {
-            settingChoice(appearance, it.first, WidgetPreferences.accent(this) == it.second) {
-                WidgetPreferences.setAccent(this, it.second); WidgetUpdater.refresh(this); showTab()
-            }
-        }
-        separator(appearance)
-        appearance.addView(text("WIDGET CORNERS", 10, muted(), true))
-        listOf("Soft" to WidgetPreferences.CORNER_SOFT, "Rounded" to WidgetPreferences.CORNER_ROUNDED, "Pill" to WidgetPreferences.CORNER_PILL).forEach {
-            settingChoice(appearance, it.first, WidgetPreferences.corner(this) == it.second) {
-                WidgetPreferences.setCorner(this, it.second); WidgetUpdater.refresh(this); showTab()
-            }
-        }
-        host.addView(appearance, params(0, 12))
+        host.addView(tracking, params(0, 10))
 
-        val permissions = card()
-        permissions.addView(text("PERMISSIONS", 10, muted(), true))
-        permissions.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
-        permissions.addView(action("Allow app updates to be installed") {
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
-        }, params(8, 0))
-        host.addView(permissions, params(0, 12))
+        val appearance = settingsSection("APP & WIDGET APPEARANCE", false) { body ->
+            body.addView(text("GLOBAL DEFAULTS", 10, muted(), true).apply { setPadding(dp(4), 0, 0, dp(5)) })
+            listOf("Obsidian AMOLED" to WidgetPreferences.AMOLED, "Light" to WidgetPreferences.LIGHT, "Liquid Glass" to WidgetPreferences.LIQUID_GLASS).forEach {
+                settingChoice(body, it.first, WidgetPreferences.theme(this) == it.second) {
+                    WidgetPreferences.setTheme(this, it.second); WidgetUpdater.refresh(this); showTab()
+                }
+            }
+            separator(body)
+            body.addView(text("ACCENT COLOUR", 10, muted(), true))
+            listOf("Electric Cyan" to WidgetPreferences.ACCENT_CYAN, "Emerald" to WidgetPreferences.ACCENT_EMERALD,
+                "Violet" to WidgetPreferences.ACCENT_VIOLET, "Amber" to WidgetPreferences.ACCENT_AMBER).forEach {
+                settingChoice(body, it.first, WidgetPreferences.accent(this) == it.second) {
+                    WidgetPreferences.setAccent(this, it.second); WidgetUpdater.refresh(this); showTab()
+                }
+            }
+            separator(body)
+            body.addView(text("WIDGET CORNERS", 10, muted(), true))
+            listOf("Soft" to WidgetPreferences.CORNER_SOFT, "Rounded" to WidgetPreferences.CORNER_ROUNDED, "Pill" to WidgetPreferences.CORNER_PILL).forEach {
+                settingChoice(body, it.first, WidgetPreferences.corner(this) == it.second) {
+                    WidgetPreferences.setCorner(this, it.second); WidgetUpdater.refresh(this); showTab()
+                }
+            }
+            body.addView(text("These are defaults for new and uncustomised widgets. Long-press a widget and open its settings to override theme, colour, corners, opacity and tracking period individually.", 11, muted(), false).apply {
+                setPadding(dp(4), dp(9), dp(4), 0)
+            })
+        }
+        host.addView(appearance, params(0, 10))
 
-        val updates = card()
-        updates.addView(text("SOFTWARE UPDATES", 10, muted(), true))
-        updateStatus = text("Checking GitHub Releases…", 15, primary(), true)
-        updateNotes = text("Signed updates are verified before Android's installer opens.", 11, muted(), false)
-        updateProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
-        updateButton = action("Check for updates") { updateButtonPressed() }
-        updates.addView(updateStatus)
-        updates.addView(updateNotes, params(5, 8))
-        updates.addView(updateProgress, params(0, 8))
-        updates.addView(updateButton)
+        val permissions = settingsSection("PERMISSIONS & ACCESS", false) { body ->
+            body.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
+            body.addView(action("Allow app updates to be installed") {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
+            }, params(8, 0))
+            body.addView(text("Usage Access is required for screen-time statistics. Install permission is needed only when applying an in-app update.", 11, muted(), false).apply {
+                setPadding(dp(4), dp(8), dp(4), 0)
+            })
+        }
+        host.addView(permissions, params(0, 10))
+
+        val updates = settingsSection("SOFTWARE UPDATES", true) { body ->
+            updateStatus = text("Checking GitHub Releases…", 15, primary(), true)
+            updateNotes = text("Signed updates are verified before Android's installer opens.", 11, muted(), false)
+            updateProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+            updateButton = action("Check for updates") { updateButtonPressed() }
+            body.addView(updateStatus)
+            body.addView(updateNotes, params(5, 8))
+            body.addView(updateProgress, params(0, 8))
+            body.addView(updateButton)
+        }
         host.addView(updates)
         restoreUpdateState()
+    }
+
+    private fun settingsSection(title: String, expanded: Boolean, content: (LinearLayout) -> Unit): LinearLayout {
+        val section = card()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(2), dp(2), dp(2), dp(8))
+        }
+        val heading = text(title, 10, muted(), true)
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val indicator = text(if (expanded) "−" else "+", 20, accent(), true).apply { gravity = Gravity.CENTER }
+        header.addView(indicator, LinearLayout.LayoutParams(dp(28), dp(28)))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content(body)
+        body.visibility = if (expanded) View.VISIBLE else View.GONE
+        header.setOnClickListener {
+            val show = body.visibility != View.VISIBLE
+            body.visibility = if (show) View.VISIBLE else View.GONE
+            indicator.text = if (show) "−" else "+"
+        }
+        section.addView(header)
+        section.addView(body)
+        return section
     }
 
     private fun option(parent: LinearLayout, title: String, mode: Int) {
@@ -427,7 +465,10 @@ class MainActivity : Activity() {
         when (state?.status) {
             DownloadManager.STATUS_SUCCESSFUL -> {
                 updateStatus.text = "Downloaded update is ready"
-                updateButton.text = "Install update"; updateButton.setOnClickListener { installUpdate(id) }
+                updateProgress.visibility = View.GONE
+                updateButton.text = "Install update"
+                updateButton.isEnabled = true
+                updateButton.setOnClickListener { installUpdate(id) }
             }
             DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING -> {
                 downloadId = id; updateButton.text = "Downloading…"; updateButton.isEnabled = false
@@ -453,10 +494,11 @@ class MainActivity : Activity() {
         updateStatus.text = "Verifying APK checksum…"
         Thread {
             val valid = UpdateManager.verifyDownloadedApk(this, id)
+            val metadataError = if (valid) UpdateManager.verifyDownloadedApkMetadata(this) else null
             runOnUiThread {
-                if (!valid) {
+                if (!valid || metadataError != null) {
                     updateStatus.text = "APK verification failed"
-                    updateNotes.text = "The checksum did not match. The package was not installed."
+                    updateNotes.text = metadataError ?: "The checksum did not match. The package was not installed."
                     updateButton.text = "Download again"; updateButton.isEnabled = true
                     updateButton.setOnClickListener { if (release == null) checkUpdates(true) else downloadUpdate() }
                     UpdateManager.clearDownload(this)
@@ -464,8 +506,8 @@ class MainActivity : Activity() {
                 }
                 try {
                     UpdateManager.launchInstaller(this, id)
-                    UpdateManager.clearDownload(this)
-                    updateStatus.text = "Android installer opened · confirm update"
+                    // Keep the verified download until the new version is actually running.
+                    // If the user cancels Android's installer, the Install action remains available.
                     updateButton.text = "Installer opened"
                 } catch (e: Exception) {
                     updateStatus.text = "Could not open installer"; updateNotes.text = e.message ?: "Try again."
@@ -524,6 +566,102 @@ class MainActivity : Activity() {
         put("battery_counter", if (b.chargeCounterUah > 0) String.format(Locale.US, "%.0f mAh", b.chargeCounterUah / 1000f) else "Not exposed")
     }
 
+    private fun appUsageRow(rank: Int, app: AppSot): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = app.name
+            try {
+                val info = packageManager.getApplicationInfo(app.packageName, 0)
+                setImageDrawable(packageManager.getApplicationIcon(info))
+            } catch (_: Exception) {
+                setImageResource(android.R.drawable.sym_def_app_icon)
+            }
+        }
+        row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)))
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        details.addView(text("$rank.  ${app.name}", 13, primary(), true))
+        details.addView(text(app.packageName, 10, muted(), false).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(4), 0, 0)
+        })
+        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text(SotCalculator.formattedTime(app.millis), 12, accent(), true))
+        row.isClickable = true
+        row.isFocusable = true
+        row.setOnClickListener { showAppUsageDetails(app) }
+        return row
+    }
+
+    private fun showAppUsageDetails(app: AppSot) {
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            try {
+                val info = packageManager.getApplicationInfo(app.packageName, 0)
+                setImageDrawable(packageManager.getApplicationIcon(info))
+            } catch (_: Exception) {
+                setImageResource(android.R.drawable.sym_def_app_icon)
+            }
+        }
+        heading.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        title.addView(text(app.name, 16, primary(), true))
+        title.addView(text(app.packageName, 10, muted(), false))
+        heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        dialogContent.addView(heading)
+        dialogContent.addView(text(SotCalculator.formattedTime(app.millis), 27, accent(), true).apply {
+            setPadding(0, dp(14), 0, dp(3))
+        })
+        dialogContent.addView(text("TOTAL USAGE · LAST 7 DAYS", 10, muted(), true))
+        val daily = UsageAnalytics.dailyAppUsage(this, app.packageName)
+        daily.forEach { day ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            row.addView(text(day.label, 12, primary(), true), LinearLayout.LayoutParams(dp(52), -2))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = if (app.millis > 0L) ((day.millis * 100L) / app.millis).toInt().coerceIn(0, 100) else 0
+                progressTintList = android.content.res.ColorStateList.valueOf(accent())
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+            }
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(5), 1f))
+            row.addView(text(SotCalculator.formattedTime(day.millis), 11, primary(), true).apply {
+                gravity = Gravity.END
+                setPadding(dp(10), 0, 0, 0)
+            }, LinearLayout.LayoutParams(dp(76), -2))
+            dialogContent.addView(row)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setView(dialogContent)
+            .setPositiveButton("App info") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + app.packageName)))
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
     private fun put(tag: String, value: String) { host.findViewWithTag<TextView>(tag)?.text = value }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
