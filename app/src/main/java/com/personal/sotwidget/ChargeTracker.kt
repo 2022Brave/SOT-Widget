@@ -1,32 +1,179 @@
 package com.personal.sotwidget
 
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ChargeSession(
+    val startedAt: Long,
+    val endedAt: Long,
+    val durationMs: Long,
+    val startLevel: Int,
+    val endLevel: Int,
+    val peakWatts: Float,
+    val charger: String
+)
 
 object ChargeTracker {
-    /**
-     * A full-charge time is captured once per plug-in session. The periodic worker
-     * catches the transition to 100% even if the app process is not in the foreground.
-     */
-    fun recordIfFullAndPlugged(context: Context) {
-        if (WidgetPreferences.chargeSessionRecorded(context)) return
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
-        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        val status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val isFull = status == BatteryManager.BATTERY_STATUS_FULL ||
-            (scale > 0 && level >= scale)
+    private const val PREFS = "sot_widget_charging"
+    private const val KEY_SESSION_START = "session_start"
+    private const val KEY_START_LEVEL = "session_start_level"
+    private const val KEY_SESSION_PEAK = "session_peak_w"
+    private const val KEY_LAST_SESSION_PEAK = "last_session_peak_w"
+    private const val KEY_SESSION_CHARGER = "session_charger"
+    private const val KEY_PEAK_EVER = "peak_w_ever"
+    private const val KEY_PEAK_CHARGER = "peak_charger"
+    private const val KEY_SESSION_COUNT = "session_count"
+    private const val KEY_SESSIONS = "sessions"
+    private const val KEY_PROFILES = "charger_profiles"
 
-        if (plugged != 0 && isFull) {
-            WidgetPreferences.setLastFullCharge(context, System.currentTimeMillis())
-            WidgetPreferences.setChargeSessionRecorded(context, true)
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun syncChargingState(context: Context) {
+        val snapshot = BatteryMonitor.read(context)
+        if (snapshot.plugged != 0) {
+            if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
+            sample(context, snapshot)
+        } else if (prefs(context).getLong(KEY_SESSION_START, 0L) > 0L) {
+            finishSession(context, snapshot.level)
         }
     }
 
-    fun onPowerDisconnected(context: Context) {
-        WidgetPreferences.setChargeSessionRecorded(context, false)
+    @Synchronized
+    fun onPowerConnected(context: Context) {
+        val snapshot = BatteryMonitor.read(context)
+        if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
+        sample(context, snapshot)
+        WidgetUpdater.refresh(context)
     }
+
+    @Synchronized
+    fun onPowerDisconnected(context: Context) {
+        val snapshot = BatteryMonitor.read(context)
+        finishSession(context, snapshot.level)
+    }
+
+    @Synchronized
+    fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        val p = prefs(context)
+        if (snapshot.plugged == 0) {
+            if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level)
+            return
+        }
+        if (p.getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
+        val watts = snapshot.powerW
+        val currentPeak = p.getFloat(KEY_SESSION_PEAK, 0f)
+        if (watts > currentPeak) {
+            val fingerprint = chargerFingerprint(snapshot, watts)
+            p.edit().putFloat(KEY_SESSION_PEAK, watts).putString(KEY_SESSION_CHARGER, fingerprint).apply()
+        }
+        if (watts > p.getFloat(KEY_PEAK_EVER, 0f)) {
+            p.edit().putFloat(KEY_PEAK_EVER, watts)
+                .putString(KEY_PEAK_CHARGER, p.getString(KEY_SESSION_CHARGER, "Unknown charger"))
+                .apply()
+        }
+    }
+
+    private fun beginSession(context: Context, snapshot: BatterySnapshot) {
+        val p = prefs(context)
+        p.edit()
+            .putLong(KEY_SESSION_START, System.currentTimeMillis())
+            .putInt(KEY_START_LEVEL, snapshot.level)
+            .putFloat(KEY_SESSION_PEAK, snapshot.powerW)
+            .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot))
+            .apply()
+    }
+
+    private fun finishSession(context: Context, endLevel: Int) {
+        val p = prefs(context)
+        val start = p.getLong(KEY_SESSION_START, 0L)
+        if (start == 0L) return
+        val ended = System.currentTimeMillis()
+        val peak = p.getFloat(KEY_SESSION_PEAK, 0f)
+        val charger = p.getString(KEY_SESSION_CHARGER, "Unknown charger") ?: "Unknown charger"
+        val session = JSONObject().apply {
+            put("started", start)
+            put("ended", ended)
+            put("duration", (ended - start).coerceAtLeast(0L))
+            put("startLevel", p.getInt(KEY_START_LEVEL, -1))
+            put("endLevel", endLevel)
+            put("peakW", peak.toDouble())
+            put("charger", charger)
+        }
+        val old = try { JSONArray(p.getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
+        val updated = JSONArray()
+        updated.put(session)
+        for (i in 0 until old.length().coerceAtMost(29)) {
+            val item = old.optJSONObject(i)
+            if (item != null) updated.put(item)
+        }
+        val profiles = try { JSONObject(p.getString(KEY_PROFILES, "{}")) } catch (_: Exception) { JSONObject() }
+        val profile = profiles.optJSONObject(charger) ?: JSONObject()
+        profile.put("count", profile.optInt("count", 0) + 1)
+        profile.put("peakW", maxOf(profile.optDouble("peakW", 0.0), peak.toDouble()))
+        profiles.put(charger, profile)
+        p.edit()
+            .putString(KEY_SESSIONS, updated.toString())
+            .putString(KEY_PROFILES, profiles.toString())
+            .putInt(KEY_SESSION_COUNT, p.getInt(KEY_SESSION_COUNT, 0) + 1)
+            .putFloat(KEY_LAST_SESSION_PEAK, peak)
+            .remove(KEY_SESSION_START)
+            .remove(KEY_START_LEVEL)
+            .remove(KEY_SESSION_PEAK)
+            .remove(KEY_SESSION_CHARGER)
+            .apply()
+        // "Since last charge" starts when charging stops, not when a full battery is reached.
+        WidgetPreferences.setLastFullCharge(context, ended)
+        WidgetUpdater.refresh(context)
+    }
+
+    private fun chargerFingerprint(snapshot: BatterySnapshot, peakWatts: Float = 0f): String {
+        val powerBand = when {
+            peakWatts >= 50f -> "50W+"
+            peakWatts >= 30f -> "30–49W"
+            peakWatts >= 18f -> "18–29W"
+            peakWatts >= 10f -> "10–17W"
+            peakWatts >= 5f -> "5–9W"
+            else -> "low-power"
+        }
+        return snapshot.source + " · " + powerBand
+    }
+
+    fun isChargingSessionActive(context: Context): Boolean = prefs(context).getLong(KEY_SESSION_START, 0L) > 0L
+    fun sessionStart(context: Context): Long = prefs(context).getLong(KEY_SESSION_START, 0L)
+    fun currentSessionPeak(context: Context): Float {
+        val p = prefs(context)
+        return if (p.getLong(KEY_SESSION_START, 0L) > 0L) p.getFloat(KEY_SESSION_PEAK, 0f)
+        else p.getFloat(KEY_LAST_SESSION_PEAK, 0f)
+    }
+    fun peakEver(context: Context): Float = prefs(context).getFloat(KEY_PEAK_EVER, 0f)
+    fun peakCharger(context: Context): String = prefs(context).getString(KEY_PEAK_CHARGER, "Not recorded") ?: "Not recorded"
+    fun sessionCount(context: Context): Int = prefs(context).getInt(KEY_SESSION_COUNT, 0)
+    fun lastChargeEndedAt(context: Context): Long = WidgetPreferences.lastFullCharge(context)
+
+    fun sessions(context: Context): List<ChargeSession> {
+        val array = try { JSONArray(prefs(context).getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
+        return (0 until array.length()).mapNotNull { i ->
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            ChargeSession(o.optLong("started"), o.optLong("ended"), o.optLong("duration"),
+                o.optInt("startLevel", -1), o.optInt("endLevel", -1), o.optDouble("peakW").toFloat(),
+                o.optString("charger", "Unknown charger"))
+        }
+    }
+
+    fun chargerProfiles(context: Context): List<Pair<String, Pair<Int, Float>>> {
+        val obj = try { JSONObject(prefs(context).getString(KEY_PROFILES, "{}")) } catch (_: Exception) { JSONObject() }
+        val result = mutableListOf<Pair<String, Pair<Int, Float>>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = obj.optJSONObject(key) ?: continue
+            result.add(key to (value.optInt("count") to value.optDouble("peakW").toFloat()))
+        }
+        return result.sortedByDescending { it.second.second }
+    }
+
+    // Compatibility with the first release's full-charge tracker entry points.
+    fun recordIfFullAndPlugged(context: Context) = syncChargingState(context)
 }

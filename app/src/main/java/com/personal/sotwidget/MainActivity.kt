@@ -1,902 +1,567 @@
 package com.personal.sotwidget
 
 import android.app.Activity
-import android.content.Intent
-import android.graphics.Color
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.View
 import android.view.Gravity
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
+import android.view.View
+import android.widget.*
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
+import java.util.Locale
 
 class MainActivity : Activity() {
-    private lateinit var accessStatus: TextView
-    private lateinit var permissionDetails: TextView
-    private lateinit var permissionButton: Button
-    private lateinit var appInfoButton: Button
-    private lateinit var sotValue: TextView
-    private lateinit var modeDescription: TextView
-    private lateinit var themeGroup: RadioGroup
-    private lateinit var trackingGroup: RadioGroup
-    private lateinit var heroCard: LinearLayout
-    private lateinit var heroOrb: HeroProgressView
-    private lateinit var heroTitle: TextView
-    private lateinit var heroLabel: TextView
-    private lateinit var heroStatus: TextView
-    private lateinit var todayMetric: TextView
-    private lateinit var periodMetric: TextView
-    private lateinit var activeDot: View
+    private lateinit var root: LinearLayout
+    private lateinit var host: LinearLayout
+    private lateinit var status: TextView
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
-    private lateinit var updateButton: Button
-    private lateinit var updateProgress: android.widget.ProgressBar
-    private var latestRelease: AppRelease? = null
-    private var activeDownloadId: Long = -1L
-    private val updateProgressRunnable = object : Runnable {
+    private lateinit var updateProgress: ProgressBar
+    private lateinit var updateButton: TextView
+    private var tab = 0
+    private var release: AppRelease? = null
+    private var downloadId = -1L
+    private var sotReconciledAt = 0L
+    private var cachedTodaySot = 0L
+    private var cachedChargeSot = 0L
+    private var cachedBootSot = 0L
+    private var cachedChargeBoundary = 0L
+    private var lastWidgetRefreshAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
         override fun run() {
-            refreshUpdateProgress()
-            if (activeDownloadId > 0L) handler.postDelayed(this, 650L)
+            ChargeTracker.syncChargingState(this@MainActivity)
+            refreshValues()
+            handler.postDelayed(this, 1_000L)
         }
     }
-    private var activePulseAnimator: ObjectAnimator? = null
-    private var heroRotationAnimator: ObjectAnimator? = null
-
-    private var cachedMode = -1
-    private var cachedSotMillis = 0L
-    private var cachedTodayMillis = 0L
-    private var cachedSinceBootMillis = 0L
-    private var cachedSinceChargeMillis = 0L
-    private var lastReconcileAt = 0L
-    private var lastAnimatedMinute = Long.MIN_VALUE
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val liveTicker = object : Runnable {
-        override fun run() {
-            if (::sotValue.isInitialized) refreshLiveValue()
-            handler.postDelayed(this, 1_000L)
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
+                ChargeTracker.sample(this@MainActivity)
+                refreshValues()
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestHighestRefreshRate()
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            window.isNavigationBarContrastEnforced = false
-            window.isStatusBarContrastEnforced = false
-        }
-        buildScreen()
+        buildShell()
+        showTab()
     }
 
     override fun onResume() {
         super.onResume()
-        ChargeTracker.recordIfFullAndPlugged(this)
-        cachedMode = -1
-        if (::accessStatus.isInitialized) refreshScreen()
-        handler.removeCallbacks(liveTicker)
-        handler.post(liveTicker)
-        activePulseAnimator?.start()
-        heroRotationAnimator?.start()
-        if (::heroOrb.isInitialized) heroOrb.setProgress(currentDailyProgress(), true)
-        if (::updateStatus.isInitialized) restoreUpdateState()
+        ChargeTracker.syncChargingState(this)
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        WidgetUpdater.refresh(this)
     }
 
     override fun onPause() {
-        handler.removeCallbacks(liveTicker)
-        handler.removeCallbacks(updateProgressRunnable)
-        activePulseAnimator?.cancel()
-        heroRotationAnimator?.cancel()
+        handler.removeCallbacks(tick)
+        try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
         super.onPause()
     }
 
-    private fun requestHighestRefreshRate() {
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            val maxRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
-            val attributes = window.attributes
-            attributes.preferredRefreshRate = maxRate
-            window.attributes = attributes
-        }
-    }
-
-    private fun buildScreen() {
-        val content = LinearLayout(this).apply {
+    private fun buildShell() {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(22), dp(22), dp(28))
+            setPadding(dp(18), 0, dp(18), 0)
             setBackgroundColor(Color.BLACK)
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            addView(content)
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(14)) }
+        header.addView(text("SOT  /  BATTERY INTELLIGENCE", 10, accent(), true))
+        header.addView(text("Your battery. Clearly understood.", 25, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
+        status = text("Live device telemetry", 12, muted(), false)
+        header.addView(status)
+        root.addView(header)
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Overview", "Apps", "Charging", "Battery", "Settings").forEachIndexed { i, title ->
+            val t = text(title, 11, Color.LTGRAY, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(12), dp(5), dp(12))
+                setOnClickListener { tab = i; showTab() }
+                tag = "tab_" + i
+            }
+            tabs.addView(t, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(4) })
         }
-        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+        root.addView(tabs)
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        host = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(30)) }
+        scroll.addView(host)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
+            v.setPadding(dp(18), bars.top + dp(5), dp(18), 0)
             insets
         }
-
-        content.addView(TextView(this).apply {
-            text = "SOT WIDGET"
-            textSize = 12f
-            letterSpacing = 0.22f
-            setTextColor(Color.rgb(0, 217, 245))
-        })
-        content.addView(TextView(this).apply {
-            text = "Your screen time.\nEvery second, accounted for."
-            textSize = 29f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(14), 0, dp(22))
-        })
-
-        accessStatus = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.LTGRAY)
-        }
-        content.addView(accessStatus)
-
-        permissionDetails = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.rgb(145, 158, 170))
-            setPadding(0, dp(6), 0, dp(8))
-        }
-        content.addView(permissionDetails)
-
-        permissionButton = Button(this).apply {
-            text = "Open Usage Access Settings"
-            setOnClickListener {
-                openSystemSettings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            }
-        }
-        content.addView(permissionButton, marginParams(top = 8, bottom = 6))
-
-        appInfoButton = Button(this).apply {
-            text = "Open SOT Widget App Info"
-            setOnClickListener {
-                openSystemSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                })
-            }
-        }
-        content.addView(appInfoButton, marginParams(bottom = 8))
-
-        content.addView(TextView(this).apply {
-            text = "Usage Access is a special app-op, not a normal Android runtime permission. If its switch is disabled, Android may be applying Restricted Settings to this installation. Only the system App Info screen can clear that restriction; SOT Widget cannot grant or bypass it. After changing the setting, return here and the status will refresh automatically."
-            textSize = 11f
-            setTextColor(Color.rgb(145, 158, 170))
-            setPadding(0, dp(2), 0, dp(22))
-        })
-
-        content.addView(sectionLabel("CURRENT SCREEN-ON TIME"))
-        sotValue = TextView(this).apply {
-            textSize = 38f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(7), 0, dp(2))
-        }
-        content.addView(sotValue)
-        modeDescription = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.rgb(145, 158, 170))
-            setPadding(0, 0, 0, dp(26))
-        }
-        content.addView(modeDescription)
-        content.removeView(sotValue)
-        content.removeView(modeDescription)
-        heroCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(8, 10, 14))
-                cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), Color.rgb(31, 31, 31))
-            }
-        }
-        heroOrb = HeroProgressView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(68), dp(68))
-            setAccent(accentColor())
-            setProgress((SotCalculator.todayMillis(this@MainActivity) / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f), false)
-        }
-        heroCard.addView(heroOrb)
-        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0) }
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heroTitle = TextView(this).apply {
-            text = "SOT Widget"
-            textSize = 13f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE)
-        }
-        val heroIcon = android.widget.ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-        }
-        headerRow.addView(heroIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-        heroTitle.setPadding(dp(7), 0, 0, 0)
-        headerRow.addView(heroTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        heroStatus = TextView(this).apply {
-            text = "● Active"
-            textSize = 10f
-            setTextColor(Color.rgb(34, 197, 94))
-            setPadding(dp(7), dp(4), dp(7), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(0x2216A34A)
-            }
-        }
-        headerRow.addView(heroStatus)
-        heroText.addView(headerRow)
-        heroLabel = sectionLabel("LIVE SCREEN-ON TIME")
-        heroText.addView(heroLabel)
-        heroText.addView(sotValue)
-        heroText.addView(modeDescription)
-        todayMetric = metricText("Today  00:00:00")
-        periodMetric = metricText("Since charge  00:00:00")
-        heroText.addView(todayMetric)
-        heroText.addView(periodMetric)
-        heroCard.addView(heroText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        content.addView(heroCard, marginParams(top = 8, bottom = 22))
-        heroRotationAnimator = ObjectAnimator.ofFloat(heroOrb, View.ROTATION, 0f, 360f).apply {
-            duration = 22000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-        }
-        applyHeroTheme()
-        activeDot = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.rgb(34,197,94))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7))
-        }
-        heroText.addView(activeDot, 0)
-        activePulseAnimator = ObjectAnimator.ofFloat(activeDot, View.ALPHA, 0.35f, 1f).apply {
-            duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
-        }
-
-        content.addView(sectionLabel("TRACKING PERIOD"))
-        trackingGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            setOnCheckedChangeListener { _, checkedId ->
-                val mode = when (checkedId) {
-                    102 -> WidgetPreferences.SINCE_RESTART
-                    103 -> WidgetPreferences.SINCE_FULL_CHARGE
-                    else -> WidgetPreferences.SINCE_MIDNIGHT
-                }
-                android.transition.TransitionManager.beginDelayedTransition(content,
-                    android.transition.AutoTransition().apply { duration = 280L })
-                WidgetPreferences.setTrackingMode(this@MainActivity, mode)
-                cachedMode = -1
-                refreshScreen()
-                heroOrb.setProgress(currentDailyProgress(), true)
-            }
-        }
-        listOf("Since midnight", "Since phone restart", "Since last full charge").forEachIndexed { index, label ->
-            trackingGroup.addView(RadioButton(this).apply {
-                id = 101 + index
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                setPadding(0, dp(4), 0, dp(4))
-            })
-        }
-        content.addView(trackingGroup, marginParams(bottom = 8))
-        styleOptionGroup(trackingGroup)
-        content.addView(TextView(this).apply {
-            text = "Full-charge tracking starts when the phone is connected to power at 100%. The app checks periodically while a widget is installed."
-            textSize = 11f
-            setTextColor(Color.rgb(125, 137, 149))
-            setPadding(dp(2), dp(2), 0, dp(22))
-        })
-
-        content.addView(sectionLabel("WIDGET APPEARANCE"))
-        themeGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            setOnCheckedChangeListener { _, checkedId ->
-                val selected = when (checkedId) {
-                    202 -> WidgetPreferences.LIGHT
-                    203 -> WidgetPreferences.LIQUID_GLASS
-                    else -> WidgetPreferences.AMOLED
-                }
-                android.transition.TransitionManager.beginDelayedTransition(content,
-                    android.transition.AutoTransition().apply { duration = 240L })
-                WidgetPreferences.setTheme(this@MainActivity, selected)
-                applyHeroTheme()
-                WidgetUpdater.refresh(this@MainActivity)
-            }
-        }
-        listOf("Obsidian AMOLED", "Light", "Liquid Glass").forEachIndexed { index, label ->
-            themeGroup.addView(RadioButton(this).apply {
-                id = 201 + index
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                setPadding(0, dp(4), 0, dp(4))
-            })
-        }
-        content.addView(themeGroup, marginParams(bottom = 18))
-        styleOptionGroup(themeGroup)
-
-        content.addView(sectionLabel("ACCENT COLOUR"))
-        val accentGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            setOnCheckedChangeListener { _, id ->
-                val accent = when (id) {
-                    302 -> WidgetPreferences.ACCENT_EMERALD
-                    303 -> WidgetPreferences.ACCENT_VIOLET
-                    304 -> WidgetPreferences.ACCENT_AMBER
-                    else -> WidgetPreferences.ACCENT_CYAN
-                }
-                android.transition.TransitionManager.beginDelayedTransition(content,
-                    android.transition.AutoTransition().apply { duration = 240L })
-                WidgetPreferences.setAccent(this@MainActivity, accent)
-                applyHeroTheme()
-                heroOrb.setProgress(currentDailyProgress(), true)
-                WidgetUpdater.refresh(this@MainActivity)
-            }
-        }
-        listOf("Electric Cyan", "Emerald", "Violet", "Amber").forEachIndexed { index, label ->
-            accentGroup.addView(RadioButton(this).apply {
-                id = 301 + index
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                setPadding(0, dp(4), 0, dp(4))
-            })
-        }
-        content.addView(accentGroup, marginParams(bottom = 18))
-        styleOptionGroup(accentGroup)
-
-        content.addView(sectionLabel("WIDGET CORNERS"))
-        val cornerGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            setOnCheckedChangeListener { _, id ->
-                val corner = when (id) {
-                    401 -> WidgetPreferences.CORNER_SOFT
-                    403 -> WidgetPreferences.CORNER_PILL
-                    else -> WidgetPreferences.CORNER_ROUNDED
-                }
-                WidgetPreferences.setCorner(this@MainActivity, corner)
-                WidgetUpdater.refresh(this@MainActivity)
-            }
-        }
-        listOf("Soft", "Rounded", "Pill").forEachIndexed { index, label ->
-            cornerGroup.addView(RadioButton(this).apply {
-                id = 401 + index
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                setPadding(0, dp(4), 0, dp(4))
-            })
-        }
-        content.addView(cornerGroup, marginParams(bottom = 18))
-        styleOptionGroup(cornerGroup)
-
-        content.addView(sectionLabel("APP UPDATES"))
-        val updateCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF0B0E13.toInt())
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), 0xFF202630.toInt())
-            }
-        }
-        updateStatus = TextView(this).apply {
-            text = "Checking for updates…"
-            textSize = 14f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE)
-        }
-        updateNotes = TextView(this).apply {
-            textSize = 11f
-            setTextColor(Color.rgb(145, 158, 170))
-            setPadding(0, dp(7), 0, dp(8))
-            visibility = View.GONE
-        }
-        updateProgress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            visibility = View.GONE
-        }
-        updateButton = Button(this).apply {
-            text = "Check for updates"
-            setOnClickListener {
-                val id = UpdateManager.savedDownloadId(this@MainActivity)
-                val state = if (id > 0L) UpdateManager.downloadState(this@MainActivity, id) else null
-                when {
-                    state?.status == android.app.DownloadManager.STATUS_SUCCESSFUL -> installDownloadedUpdate(id)
-                    latestRelease != null -> startUpdateDownload()
-                    else -> checkForUpdates(true)
-                }
-            }
-        }
-        updateCard.addView(updateStatus)
-        updateCard.addView(updateNotes)
-        updateCard.addView(updateProgress)
-        updateCard.addView(updateButton, marginParams(top = 8))
-        content.addView(updateCard, marginParams(top = 4, bottom = 20))
-
-        content.addView(TextView(this).apply {
-            text = "SOT Widget reads Android's system screen-interactive events. No always-on foreground service is used."
-            textSize = 11f
-            setTextColor(Color.rgb(125, 137, 149))
-            setPadding(0, dp(24), 0, 0)
-        })
-
-        setContentView(scroll)
-        animateContent(content)
-        trackingGroup.check(101 + WidgetPreferences.trackingMode(this))
-        themeGroup.check(201 + WidgetPreferences.theme(this))
-        accentGroup.check(301 + WidgetPreferences.accent(this))
-        cornerGroup.check(401 + WidgetPreferences.corner(this))
-        addTactileFeedback(permissionButton)
-        addTactileFeedback(appInfoButton)
-        addTactileFeedback(updateButton)
-        listOf(trackingGroup, themeGroup, accentGroup, cornerGroup).forEach { group ->
-            for (index in 0 until group.childCount) addTactileFeedback(group.getChildAt(index))
-        }
-        refreshScreen()
+        setContentView(root)
     }
 
-    private fun restoreUpdateState() {
+    private fun showTab() {
+        root.setBackgroundColor(if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK)
+        host.removeAllViews()
+        val tabs = root.getChildAt(1) as LinearLayout
+        for (i in 0 until tabs.childCount) {
+            val item = tabs.getChildAt(i) as TextView
+            val active = i == tab
+            item.setTextColor(if (active) Color.BLACK else if (isLight()) Color.DKGRAY else Color.LTGRAY)
+            item.background = shape(if (active) accent() else panel(), 13, border())
+        }
+        when (tab) {
+            1 -> appsPage()
+            2 -> chargingPage()
+            3 -> batteryPage()
+            4 -> settingsPage()
+            else -> overviewPage()
+        }
+        refreshValues()
+    }
+
+    private fun overviewPage() {
+        val c = card()
+        c.addView(text("TODAY'S SCREEN-ON TIME", 10, muted(), true))
+        metric(c, "—", "Live screen-on time", 36, primary(), "sot_today")
+        metric(c, "—", "Since last charge", 18, accent(), "sot_charge")
+        metric(c, "—", "Since phone restart", 18, primary(), "sot_boot")
+        metric(c, "—", "8-hour goal progress", 18, primary(), "sot_goal")
+        host.addView(c, params(0, 12))
+        val b = card()
+        b.addView(text("CHARGING SNAPSHOT", 10, muted(), true))
+        metric(b, "—", "Battery-side charging power", 26, accent(), "overview_power")
+        metric(b, "—", "Battery voltage", 18, primary(), "overview_voltage")
+        metric(b, "—", "Battery level", 18, primary(), "overview_level")
+        host.addView(b, params(0, 12))
+        val p = card()
+        p.addView(text("SCREEN-TIME ACCESS", 10, muted(), true))
+        p.addView(text(if (SotCalculator.hasUsageAccess(this)) "Usage Access is active" else "Usage Access is required for SOT tracking", 15, primary(), true))
+        if (!SotCalculator.hasUsageAccess(this)) p.addView(action("Open Usage Access settings") {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }, params(10, 0))
+        host.addView(p)
+    }
+
+    private fun appsPage() {
+        if (!SotCalculator.hasUsageAccess(this)) {
+            val missing = card()
+            missing.addView(text("USAGE ACCESS REQUIRED", 11, muted(), true))
+            missing.addView(text("Enable Usage Access to see weekly screen-time trends and app-wise usage.", 14, primary(), true))
+            missing.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(10, 0))
+            host.addView(missing)
+            return
+        }
+        val days = UsageAnalytics.weekly(this)
+        val trend = card()
+        trend.addView(text("LAST 7 DAYS", 10, muted(), true))
+        val total = days.sumOf { it.millis }
+        metric(trend, SotCalculator.formattedTime(total), "Total screen-on time this week", 27, accent(), null)
+        val maximum = (days.maxOfOrNull { it.millis } ?: 1L).coerceAtLeast(1L)
+        days.forEach { day ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(7), 0, dp(4)) }
+            row.addView(text(day.label + "     " + SotCalculator.formattedTime(day.millis), 12, primary(), true))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = ((day.millis * 100L) / maximum).toInt().coerceIn(0, 100)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent())
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+            }
+            row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(5) })
+            trend.addView(row)
+        }
+        host.addView(trend, params(0, 12))
+
+        val apps = card()
+        apps.addView(text("TOP APPS · 7 DAYS", 10, muted(), true))
+        val top = UsageAnalytics.topApps(this, 12)
+        if (top.isEmpty()) apps.addView(text("No app usage records are available for this period yet.", 12, muted(), false))
+        top.forEachIndexed { index, app ->
+            metric(apps, SotCalculator.formattedTime(app.millis), (index + 1).toString() + ".  " + app.name,
+                16, primary(), null)
+        }
+        apps.addView(text("App totals come from Android UsageStats and may differ slightly from the phone's Digital Wellbeing totals.", 11, muted(), false).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        host.addView(apps)
+    }
+
+    private fun chargingPage() {
+        val s = BatteryMonitor.read(this)
+        val live = card()
+        live.addView(text("LIVE CHARGING SESSION", 10, muted(), true))
+        metric(live, "—", "Battery-side charging power", 34, accent(), "charge_power")
+        metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
+        metric(live, "—", "Battery current", 18, primary(), "charge_current")
+        metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
+        metric(live, "—", "Time in current session", 18, primary(), "charge_duration")
+        host.addView(live, params(0, 12))
+        val records = card()
+        records.addView(text("PERSONAL RECORDS", 10, muted(), true))
+        metric(records, "—", "Highest charging speed ever", 25, accent(), "peak_ever")
+        metric(records, "—", "Peak speed this session", 20, primary(), "peak_session")
+        metric(records, ChargeTracker.sessionCount(this).toString(), "Completed charge sessions", 18, primary(), null)
+        metric(records, ChargeTracker.peakCharger(this), "Charger associated with all-time peak", 13, primary(), null)
+        records.addView(text("Power is estimated at the battery from battery current × battery voltage, not measured at the charger plug. Peak values are sampled while the app or scheduled worker is active; brief peaks can be missed.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
+        host.addView(records, params(0, 12))
+        val profiles = card()
+        profiles.addView(text("LEARNED CHARGER PROFILES", 10, muted(), true))
+        val known = ChargeTracker.chargerProfiles(this)
+        known.firstOrNull()?.let { best ->
+            profiles.addView(text("BEST OBSERVED: " + best.first + " · " +
+                String.format(Locale.US, "%.1f W", best.second.second), 12, accent(), true).apply {
+                setPadding(0, dp(8), 0, dp(4))
+            })
+        }
+        if (known.isEmpty()) profiles.addView(text("Use your chargers and SOT Widget will learn their source and voltage fingerprints.", 12, muted(), false))
+        known.take(6).forEach { item ->
+            metric(profiles, String.format(Locale.US, "%.1f W", item.second.second),
+                item.first + " · " + item.second.first + " sessions", 16, primary(), null)
+        }
+        profiles.addView(text("Android does not expose a reliable charger brand/model identifier to ordinary apps. These profiles are inferred from source type and observed electrical behaviour.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
+        host.addView(profiles, params(0, 12))
+        val history = card()
+        history.addView(text("RECENT CHARGING SESSIONS", 10, muted(), true))
+        val sessions = ChargeTracker.sessions(this)
+        if (sessions.isEmpty()) history.addView(text("Completed charging sessions will appear here.", 12, muted(), false))
+        sessions.take(6).forEach { session ->
+            val date = java.text.SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(java.util.Date(session.startedAt))
+            metric(history, String.format(Locale.US, "%.1f W", session.peakWatts),
+                date + " · " + SotCalculator.formattedTime(session.durationMs) + " · " + session.charger,
+                15, primary(), null)
+        }
+        host.addView(history)
+    }
+
+    private fun batteryPage() {
+        val s = BatteryMonitor.read(this)
+        val c = card()
+        c.addView(text("BATTERY CONDITION", 10, muted(), true))
+        metric(c, "—", "Current battery level", 34, accent(), "battery_level")
+        metric(c, "—", "Health status reported by Android", 19, primary(), "battery_health")
+        metric(c, "—", "Battery temperature", 19, primary(), "battery_temp")
+        metric(c, "—", "Charging cycles (device-reported)", 19, primary(), "battery_cycles")
+        metric(c, "—", "Remaining charge counter", 19, primary(), "battery_counter")
+        c.addView(text("Battery health percentage is not a standard public Android reading. This screen shows the reported health state and cycle count only when the device exposes them. It will not invent a health percentage.", 11, muted(), false).apply { setPadding(0, dp(10), 0, 0) })
+        host.addView(c, params(0, 12))
+        val note = card()
+        note.addView(text("HOW TO READ THESE NUMBERS", 10, muted(), true))
+        note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Cycle count appears only when Android/device firmware exposes it.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
+        host.addView(note)
+    }
+
+    private fun settingsPage() {
+        val tracking = card()
+        tracking.addView(text("SCREEN-TIME TRACKING", 10, muted(), true))
+        option(tracking, "Since midnight", WidgetPreferences.SINCE_MIDNIGHT)
+        option(tracking, "Since phone restart", WidgetPreferences.SINCE_RESTART)
+        option(tracking, "Since last charge", WidgetPreferences.SINCE_FULL_CHARGE)
+        tracking.addView(text("A charge period ends when charging stops or the cable is disconnected. Even a short plug-in session creates a new boundary.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
+        host.addView(tracking, params(0, 12))
+
+        val appearance = card()
+        appearance.addView(text("APP & WIDGET APPEARANCE", 10, muted(), true))
+        listOf("Obsidian AMOLED" to WidgetPreferences.AMOLED, "Light" to WidgetPreferences.LIGHT, "Liquid Glass" to WidgetPreferences.LIQUID_GLASS).forEach {
+            settingChoice(appearance, it.first, WidgetPreferences.theme(this) == it.second) {
+                WidgetPreferences.setTheme(this, it.second); WidgetUpdater.refresh(this); showTab()
+            }
+        }
+        separator(appearance)
+        appearance.addView(text("ACCENT COLOUR", 10, muted(), true))
+        listOf("Electric Cyan" to WidgetPreferences.ACCENT_CYAN, "Emerald" to WidgetPreferences.ACCENT_EMERALD,
+            "Violet" to WidgetPreferences.ACCENT_VIOLET, "Amber" to WidgetPreferences.ACCENT_AMBER).forEach {
+            settingChoice(appearance, it.first, WidgetPreferences.accent(this) == it.second) {
+                WidgetPreferences.setAccent(this, it.second); WidgetUpdater.refresh(this); showTab()
+            }
+        }
+        separator(appearance)
+        appearance.addView(text("WIDGET CORNERS", 10, muted(), true))
+        listOf("Soft" to WidgetPreferences.CORNER_SOFT, "Rounded" to WidgetPreferences.CORNER_ROUNDED, "Pill" to WidgetPreferences.CORNER_PILL).forEach {
+            settingChoice(appearance, it.first, WidgetPreferences.corner(this) == it.second) {
+                WidgetPreferences.setCorner(this, it.second); WidgetUpdater.refresh(this); showTab()
+            }
+        }
+        host.addView(appearance, params(0, 12))
+
+        val permissions = card()
+        permissions.addView(text("PERMISSIONS", 10, muted(), true))
+        permissions.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
+        permissions.addView(action("Allow app updates to be installed") {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
+        }, params(8, 0))
+        host.addView(permissions, params(0, 12))
+
+        val updates = card()
+        updates.addView(text("SOFTWARE UPDATES", 10, muted(), true))
+        updateStatus = text("Checking GitHub Releases…", 15, primary(), true)
+        updateNotes = text("Signed updates are verified before Android's installer opens.", 11, muted(), false)
+        updateProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+        updateButton = action("Check for updates") { updateButtonPressed() }
+        updates.addView(updateStatus)
+        updates.addView(updateNotes, params(5, 8))
+        updates.addView(updateProgress, params(0, 8))
+        updates.addView(updateButton)
+        host.addView(updates)
+        restoreUpdateState()
+    }
+
+    private fun option(parent: LinearLayout, title: String, mode: Int) {
+        settingChoice(parent, title, WidgetPreferences.trackingMode(this) == mode) {
+            WidgetPreferences.setTrackingMode(this, mode); WidgetUpdater.refresh(this); showTab()
+        }
+    }
+
+    private fun settingChoice(parent: LinearLayout, title: String, selected: Boolean, action: () -> Unit) {
+        parent.addView(text((if (selected) "●  " else "○  ") + title, 13,
+            if (selected) accent() else primary(), true).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = shape(if (selected) 0x2222D3E8 else panel(), 12, border())
+            setOnClickListener { action() }
+        }, params(6, 0))
+    }
+
+    private fun updateButtonPressed() {
         val id = UpdateManager.savedDownloadId(this)
-        if (id > 0L) {
-            activeDownloadId = id
-            val state = UpdateManager.downloadState(this, id)
-            if (state != null && state.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
-                updateProgress.visibility = View.VISIBLE
-                updateProgress.progress = 100
-                updateStatus.text = "Update downloaded · ready for verification"
-                updateButton.text = "Install update"
-                updateButton.isEnabled = true
-                updateButton.setOnClickListener { installDownloadedUpdate(id) }
-                return
-            }
-            if (state != null && (state.status == android.app.DownloadManager.STATUS_RUNNING ||
-                    state.status == android.app.DownloadManager.STATUS_PENDING ||
-                    state.status == android.app.DownloadManager.STATUS_PAUSED)) {
-                updateProgress.visibility = View.VISIBLE
-                updateButton.text = "Downloading…"
-                updateButton.isEnabled = false
-                handler.removeCallbacks(updateProgressRunnable)
-                handler.post(updateProgressRunnable)
-                return
-            }
-            UpdateManager.clearDownload(this)
-            activeDownloadId = -1L
+        val state = if (id > 0L) UpdateManager.downloadState(this, id) else null
+        when {
+            state?.status == DownloadManager.STATUS_SUCCESSFUL -> installUpdate(id)
+            release != null -> downloadUpdate()
+            else -> checkUpdates(true)
         }
-        if (latestRelease == null) checkForUpdates(false)
     }
 
-    private fun checkForUpdates(showChecking: Boolean) {
-        if (showChecking) {
-            updateStatus.text = "Checking GitHub Releases…"
-            updateButton.isEnabled = false
-        }
-        UpdateManager.checkLatest(this) { release, error ->
+    private fun checkUpdates(show: Boolean) {
+        if (!::updateStatus.isInitialized) return
+        if (show) updateStatus.text = "Checking latest signed release…"
+        updateButton.isEnabled = false
+        UpdateManager.checkLatest(this) { found, error ->
             runOnUiThread {
                 updateButton.isEnabled = true
                 if (error != null) {
-                    updateStatus.text = "Couldn't check for updates"
-                    updateNotes.text = error
-                    updateNotes.visibility = View.VISIBLE
-                    updateButton.text = "Try again"
-                    latestRelease = null
-                } else if (release == null) {
-                    latestRelease = null
-                    updateStatus.text = "You're up to date"
-                    updateNotes.text = "Version ${BuildConfig.VERSION_NAME} · GitHub Releases"
-                    updateNotes.visibility = View.VISIBLE
-                    updateButton.text = "Check again"
+                    release = null; updateStatus.text = "Update check failed"
+                    updateNotes.text = error; updateButton.text = "Try again"
+                } else if (found == null) {
+                    release = null; updateStatus.text = "You're up to date · " + BuildConfig.VERSION_NAME
+                    updateNotes.text = "No newer signed release is available."; updateButton.text = "Check again"
                 } else {
-                    latestRelease = release
-                    updateStatus.text = "Version ${release.versionName} is available"
-                    val size = android.text.format.Formatter.formatShortFileSize(this, release.sizeBytes)
-                    updateNotes.text = "${size} download · ${release.notes.ifBlank { "Bug fixes and improvements." }.take(420)}"
-                    updateNotes.visibility = View.VISIBLE
+                    release = found; updateStatus.text = "Version " + found.versionName + " is ready"
+                    updateNotes.text = android.text.format.Formatter.formatShortFileSize(this, found.sizeBytes) + " · " + found.notes.take(350)
                     updateButton.text = "Download update"
                 }
             }
         }
     }
 
-    private fun startUpdateDownload() {
-        val release = latestRelease ?: run {
-            checkForUpdates(true)
-            return
-        }
+    private fun downloadUpdate() {
+        val found = release ?: return checkUpdates(true)
         try {
-            activeDownloadId = UpdateManager.enqueueDownload(this, release)
-            updateStatus.text = "Preparing ${release.versionName}…"
-            updateButton.text = "Downloading…"
-            updateButton.isEnabled = false
+            downloadId = UpdateManager.enqueueDownload(this, found)
+            updateStatus.text = "Downloading " + found.versionName
+            updateButton.text = "Downloading…"; updateButton.isEnabled = false
             updateProgress.visibility = View.VISIBLE
-            updateProgress.progress = 0
-            handler.removeCallbacks(updateProgressRunnable)
-            handler.post(updateProgressRunnable)
-        } catch (error: Exception) {
-            updateStatus.text = "Couldn't start the download"
-            updateNotes.text = error.message ?: "Please try again."
-            updateNotes.visibility = View.VISIBLE
-            updateButton.text = "Try again"
-            updateButton.isEnabled = true
+            handler.post(downloadPoll)
+        } catch (e: Exception) {
+            updateStatus.text = "Download could not start"; updateNotes.text = e.message ?: "Try again."
+            updateButton.text = "Try again"; updateButton.isEnabled = true
         }
     }
 
-    private fun refreshUpdateProgress() {
-        if (activeDownloadId <= 0L || !::updateProgress.isInitialized) return
-        val state = UpdateManager.downloadState(this, activeDownloadId) ?: return
-        when (state.status) {
-            android.app.DownloadManager.STATUS_PENDING,
-            android.app.DownloadManager.STATUS_PAUSED -> {
-                updateStatus.text = "Waiting for network…"
-                updateProgress.isIndeterminate = true
-            }
-            android.app.DownloadManager.STATUS_RUNNING -> {
-                updateProgress.isIndeterminate = false
-                updateProgress.progress = state.progress
-                val downloaded = android.text.format.Formatter.formatShortFileSize(this, state.downloadedBytes)
-                val total = android.text.format.Formatter.formatShortFileSize(this, state.totalBytes)
-                updateStatus.text = "Downloading update · ${state.progress}%  (${downloaded} / ${total})"
-            }
-            android.app.DownloadManager.STATUS_SUCCESSFUL -> {
-                handler.removeCallbacks(updateProgressRunnable)
-                updateProgress.isIndeterminate = false
-                updateProgress.progress = 100
-                updateStatus.text = "Download complete"
-                updateNotes.text = "The APK's SHA-256 checksum will be verified before Android's installer opens."
-                updateNotes.visibility = View.VISIBLE
-                updateButton.text = "Install update"
-                updateButton.isEnabled = true
-                val completedId = activeDownloadId
-                activeDownloadId = -1L
-                updateButton.setOnClickListener { installDownloadedUpdate(completedId) }
-            }
-            android.app.DownloadManager.STATUS_FAILED -> {
-                handler.removeCallbacks(updateProgressRunnable)
-                activeDownloadId = -1L
-                UpdateManager.clearDownload(this)
-                updateProgress.isIndeterminate = false
-                updateStatus.text = "Download failed"
-                updateNotes.text = "Check your connection and try again."
-                updateButton.text = "Download again"
-                updateButton.isEnabled = true
+    private val downloadPoll = object : Runnable {
+        override fun run() {
+            if (downloadId <= 0L || !::updateStatus.isInitialized) return
+            val state = UpdateManager.downloadState(this@MainActivity, downloadId) ?: return
+            updateProgress.isIndeterminate = state.totalBytes <= 0L
+            updateProgress.progress = state.progress
+            when (state.status) {
+                DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> {
+                    updateStatus.text = "Waiting for network…"; handler.postDelayed(this, 700L)
+                }
+                DownloadManager.STATUS_RUNNING -> {
+                    updateStatus.text = "Downloading update · " + state.progress + "%"
+                    handler.postDelayed(this, 700L)
+                }
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    updateProgress.progress = 100; updateStatus.text = "Download complete · ready to verify"
+                    val done = downloadId; downloadId = -1L
+                    updateButton.text = "Install update"; updateButton.isEnabled = true
+                    updateButton.setOnClickListener { installUpdate(done) }
+                }
+                else -> {
+                    downloadId = -1L; UpdateManager.clearDownload(this@MainActivity)
+                    updateStatus.text = "Download failed"; updateNotes.text = "Check your connection and retry."
+                    updateButton.text = "Download again"; updateButton.isEnabled = true
+                }
             }
         }
     }
 
-    private fun installDownloadedUpdate(id: Long) {
+    private fun restoreUpdateState() {
+        if (!::updateStatus.isInitialized) return
+        val id = UpdateManager.savedDownloadId(this)
+        val state = if (id > 0L) UpdateManager.downloadState(this, id) else null
+        when (state?.status) {
+            DownloadManager.STATUS_SUCCESSFUL -> {
+                updateStatus.text = "Downloaded update is ready"
+                updateButton.text = "Install update"; updateButton.setOnClickListener { installUpdate(id) }
+            }
+            DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING -> {
+                downloadId = id; updateButton.text = "Downloading…"; updateButton.isEnabled = false
+                handler.post(downloadPoll)
+            }
+            else -> {
+                if (id > 0L) UpdateManager.clearDownload(this)
+                if (release == null) checkUpdates(false)
+            }
+        }
+    }
+
+    private fun installUpdate(id: Long) {
         if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            updateStatus.text = "Allow SOT Widget to install its downloaded update"
-            updateButton.text = "Allow install permission"
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")))
-            } catch (_: Exception) {
-                updateNotes.text = "Open Android Settings → Special app access → Install unknown apps."
-                updateNotes.visibility = View.VISIBLE
+            updateStatus.text = "Allow SOT Widget to install its update"
+            updateButton.text = "Grant install permission"
+            updateButton.setOnClickListener {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
             }
             return
         }
         updateButton.isEnabled = false
-        updateStatus.text = "Verifying update…"
+        updateStatus.text = "Verifying APK checksum…"
         Thread {
-            val verified = UpdateManager.verifyDownloadedApk(this, id)
+            val valid = UpdateManager.verifyDownloadedApk(this, id)
             runOnUiThread {
-                if (!verified) {
-                    updateStatus.text = "Update verification failed"
-                    updateNotes.text = "The downloaded APK did not match GitHub's SHA-256 checksum. It was not installed. Download it again."
-                    updateNotes.visibility = View.VISIBLE
-                    updateButton.text = "Download again"
-                    updateButton.isEnabled = true
+                if (!valid) {
+                    updateStatus.text = "APK verification failed"
+                    updateNotes.text = "The checksum did not match. The package was not installed."
+                    updateButton.text = "Download again"; updateButton.isEnabled = true
+                    updateButton.setOnClickListener { if (release == null) checkUpdates(true) else downloadUpdate() }
                     UpdateManager.clearDownload(this)
-                    activeDownloadId = -1L
-                    latestRelease?.let { updateButton.setOnClickListener { startUpdateDownload() } }
                     return@runOnUiThread
                 }
                 try {
                     UpdateManager.launchInstaller(this, id)
                     UpdateManager.clearDownload(this)
-                    activeDownloadId = -1L
-                    updateStatus.text = "Complete the update in Android's installer"
+                    updateStatus.text = "Android installer opened · confirm update"
                     updateButton.text = "Installer opened"
-                } catch (error: Exception) {
-                    updateStatus.text = "Couldn't open Android installer"
-                    updateNotes.text = error.message ?: "Try installing again."
-                    updateNotes.visibility = View.VISIBLE
+                } catch (e: Exception) {
+                    updateStatus.text = "Could not open installer"; updateNotes.text = e.message ?: "Try again."
                     updateButton.isEnabled = true
                 }
             }
         }.start()
     }
 
-    private fun styleOptionGroup(group: RadioGroup) {
-        group.setPadding(dp(10), dp(8), dp(10), dp(8))
-        group.background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(0xFF0B0E13.toInt())
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(1), 0xFF202630.toInt())
+    private fun refreshValues() {
+        if (!::host.isInitialized) return
+        val b = BatteryMonitor.read(this)
+        status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
+            "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
+        val allowed = SotCalculator.hasUsageAccess(this)
+        val now = System.currentTimeMillis()
+        if (now - lastWidgetRefreshAt >= 30_000L) {
+            lastWidgetRefreshAt = now
+            WidgetUpdater.refresh(this)
         }
-        for (index in 0 until group.childCount) {
-            val option = group.getChildAt(index)
-            option.minimumHeight = dp(48)
-            option.setPadding(dp(12), dp(9), dp(12), dp(9))
-            option.background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF11161D.toInt())
-                cornerRadius = dp(13).toFloat()
-                setStroke(dp(1), 0xFF252D38.toInt())
-            }
-            val params = option.layoutParams as? RadioGroup.LayoutParams
-                ?: RadioGroup.LayoutParams(
-                    RadioGroup.LayoutParams.MATCH_PARENT,
-                    RadioGroup.LayoutParams.WRAP_CONTENT
-                )
-            params.width = RadioGroup.LayoutParams.MATCH_PARENT
-            params.bottomMargin = dp(5)
-            option.layoutParams = params
+        val chargeBoundary = ChargeTracker.lastChargeEndedAt(this)
+        if (chargeBoundary != cachedChargeBoundary) {
+            cachedChargeBoundary = chargeBoundary
+            sotReconciledAt = 0L
         }
-    }
-
-    private fun animateContent(container: LinearLayout) {
-        val animationsEnabled = android.provider.Settings.Global.getFloat(
-            contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        ) > 0f
-        if (!animationsEnabled) return
-        for (index in 0 until container.childCount) {
-            val child = container.getChildAt(index)
-            child.alpha = 0f
-            child.translationY = dp(10).toFloat()
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay((index * 28L).coerceAtMost(420L))
-                .setDuration(300L)
-                .start()
+        if (allowed && (sotReconciledAt == 0L || now - sotReconciledAt >= 30_000L)) {
+            cachedTodaySot = SotCalculator.currentMillis(this, WidgetPreferences.SINCE_MIDNIGHT)
+            cachedChargeSot = if (ChargeTracker.lastChargeEndedAt(this) > 0L)
+                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_FULL_CHARGE) else 0L
+            cachedBootSot = SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART)
+            sotReconciledAt = now
+        } else if (!allowed) {
+            sotReconciledAt = 0L
         }
+        val liveDelta = if (allowed && (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
+            (now - sotReconciledAt).coerceAtLeast(0L) else 0L
+        put("sot_today", if (allowed) duration(cachedTodaySot + liveDelta) else "Access needed")
+        put("sot_charge", if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
+            duration(cachedChargeSot + liveDelta) else "—")
+        put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
+        put("sot_goal", String.format(Locale.US, "%.0f%%", ((cachedTodaySot + liveDelta) / (8f * 60f * 60f * 1000f) * 100f).coerceIn(0f, 100f)))
+        put("overview_power", chargePower(b)); put("overview_voltage", String.format(Locale.US, "%.2f V", b.voltageV))
+        put("overview_level", if (b.level >= 0) b.level.toString() + "%" else "—")
+        put("charge_power", chargePower(b)); put("charge_voltage", String.format(Locale.US, "%.2f V", b.voltageV))
+        put("charge_current", if (b.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.0f mA", b.currentMa))
+        put("charge_source", b.source)
+        val start = ChargeTracker.sessionStart(this)
+        put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
+        put("peak_ever", String.format(Locale.US, "%.1f W", ChargeTracker.peakEver(this)))
+        put("peak_session", String.format(Locale.US, "%.1f W", ChargeTracker.currentSessionPeak(this)))
+        put("battery_level", if (b.level >= 0) b.level.toString() + "%" else "—")
+        put("battery_health", BatteryMonitor.healthLabel(b.health))
+        put("battery_temp", String.format(Locale.US, "%.1f °C", b.temperatureC))
+        put("battery_cycles", if (b.cycleCount >= 0) b.cycleCount.toString() else "Not exposed")
+        put("battery_counter", if (b.chargeCounterUah > 0) String.format(Locale.US, "%.0f mAh", b.chargeCounterUah / 1000f) else "Not exposed")
     }
 
-    private fun metricText(value: String) = TextView(this).apply {
-        text = value
-        textSize = 10f
-        setTextColor(Color.rgb(170, 180, 190))
-        setPadding(0, dp(2), 0, 0)
+    private fun put(tag: String, value: String) { host.findViewWithTag<TextView>(tag)?.text = value }
+    private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
+        val v = text(value, size, color, true); if (tag != null) v.tag = tag
+        column.addView(v); column.addView(text(caption, 11, muted(), false)); parent.addView(column)
     }
-
-    private fun currentDailyProgress(): Float {
-        if (!SotCalculator.hasUsageAccess(this)) return 0f
-        val today = cachedTodayMillis + (System.currentTimeMillis() - lastReconcileAt).coerceAtLeast(0L)
-        return (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f)
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(15), dp(16), dp(15))
+        background = if (WidgetPreferences.theme(this@MainActivity) == WidgetPreferences.LIQUID_GLASS) {
+            android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF202E3C.toInt(), 0xFF0D141D.toInt())
+            ).apply { cornerRadius = dp(21).toFloat(); setStroke(dp(1), 0x66FFFFFF) }
+        } else shape(panel(), 21, border())
     }
-
-    private fun accentColor(): Int = when (WidgetPreferences.accent(this)) {
+    private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value; textSize = size.toFloat(); includeFontPadding = false
+        setTextColor(if (color == Color.WHITE && isLight()) Color.rgb(15, 23, 42) else color)
+        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+    }
+    private fun action(title: String, click: () -> Unit) = text(title, 13, Color.BLACK, true).apply {
+        gravity = Gravity.CENTER; setPadding(dp(12), dp(13), dp(12), dp(13))
+        background = shape(accent(), 13, accent()); setOnClickListener { click() }
+    }
+    private fun separator(parent: LinearLayout) {
+        parent.addView(View(this).apply { setBackgroundColor(border()) }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(10); bottomMargin = dp(9)
+        })
+    }
+    private fun shape(color: Int, radius: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke)
+    }
+    private fun params(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = dp(top); bottomMargin = dp(bottom)
+    }
+    private fun isLight() = WidgetPreferences.theme(this) == WidgetPreferences.LIGHT
+    private fun panel() = if (isLight()) Color.WHITE else Color.rgb(12, 16, 22)
+    private fun border() = if (isLight()) Color.rgb(222, 228, 235) else Color.rgb(34, 42, 52)
+    private fun primary() = if (isLight()) Color.rgb(15, 23, 42) else Color.WHITE
+    private fun muted() = if (isLight()) Color.rgb(92, 105, 120) else Color.rgb(143, 155, 168)
+    private fun accent() = when (WidgetPreferences.accent(this)) {
         WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
         WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
         WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
         else -> Color.rgb(0, 217, 245)
     }
-
-    private fun applyHeroTheme() {
-        val theme = WidgetPreferences.theme(this)
-        val light = theme == WidgetPreferences.LIGHT
-        val glass = theme == WidgetPreferences.LIQUID_GLASS
-        val bg = if (light) Color.WHITE else if (glass) Color.rgb(27, 38, 49) else Color.BLACK
-        val border = if (light) Color.rgb(226, 232, 240) else if (glass) 0x66FFFFFF else Color.rgb(31, 31, 31)
-        heroCard.background = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            if (glass) intArrayOf(0xF01B2734.toInt(), 0xE8111822.toInt()) else intArrayOf(bg, bg)
-        ).apply {
-            cornerRadius = dp(30).toFloat()
-            setStroke(dp(1), border)
-        }
-        val primary = if (light) Color.rgb(15, 23, 42) else Color.WHITE
-        val secondary = if (light) Color.rgb(71, 85, 105) else Color.rgb(170, 180, 190)
-        heroTitle.setTextColor(primary)
-        heroLabel.setTextColor(secondary)
-        heroStatus.setTextColor(Color.rgb(34, 197, 94))
-        sotValue.setTextColor(primary)
-        modeDescription.setTextColor(secondary)
-        todayMetric.setTextColor(secondary)
-        periodMetric.setTextColor(secondary)
-        heroOrb.setAccent(accentColor())
+    private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
+    private fun duration(ms: Long): String {
+        val s = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(Locale.US, "%02d:%02d:%02d", s / 3600L, (s / 60L) % 60L, s % 60L)
     }
-
-    private fun addTactileFeedback(view: View) {
-        view.setOnTouchListener { target, event ->
-            when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN ->
-                    target.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    target.animate().scaleX(1f).scaleY(1f).setDuration(180L)
-                        .setInterpolator(android.view.animation.OvershootInterpolator()).start()
-            }
-            false
-        }
-    }
-
-    private fun sectionLabel(value: String) = TextView(this).apply {
-        text = value
-        textSize = 10f
-        letterSpacing = 0.14f
-        setTextColor(Color.rgb(145, 158, 170))
-        setPadding(0, 0, 0, dp(5))
-    }
-
-    private fun refreshScreen() {
-        val mode = SotCalculator.usageAccessMode(this)
-        val allowed = mode == android.app.AppOpsManager.MODE_ALLOWED
-        accessStatus.text = if (allowed) "●  Usage Access: Granted" else "○  Usage Access: Not granted"
-        accessStatus.setTextColor(if (allowed) Color.rgb(48, 213, 200) else Color.rgb(255, 183, 77))
-        permissionDetails.text = when (mode) {
-            android.app.AppOpsManager.MODE_IGNORED ->
-                "Android is currently ignoring Usage Access for this app."
-            android.app.AppOpsManager.MODE_ERRORED ->
-                "Android is denying Usage Access for this app."
-            android.app.AppOpsManager.MODE_DEFAULT ->
-                "Android has not enabled the Usage Access app-op for this app."
-            else -> if (allowed) "Android's Usage Access app-op is enabled. Screen-time tracking can read system interactive events."
-                else "Android returned app-op mode $mode. Open system settings to review access."
-        }
-        permissionButton.visibility = if (allowed) View.GONE else View.VISIBLE
-        appInfoButton.visibility = if (allowed) View.GONE else View.VISIBLE
-        refreshLiveValue()
-        WidgetUpdater.refresh(this)
-    }
-
-    private fun openSystemSettings(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (_: android.content.ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                })
-            } catch (_: Exception) {
-                accessStatus.text = "Unable to open Android Settings"
-            }
-        }
-    }
-
-    private fun refreshLiveValue() {
-        if (!::sotValue.isInitialized) return
-        val mode = WidgetPreferences.trackingMode(this)
-        val now = System.currentTimeMillis()
-        val allowed = SotCalculator.hasUsageAccess(this)
-
-        if (mode != cachedMode || now - lastReconcileAt >= 30_000L) {
-            cachedSotMillis = if (allowed) SotCalculator.currentMillis(this, mode) else 0L
-            cachedTodayMillis = if (allowed) SotCalculator.todayMillis(this) else 0L
-            cachedSinceBootMillis = if (allowed) SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART) else 0L
-            cachedSinceChargeMillis = if (allowed && WidgetPreferences.lastFullCharge(this) != 0L)
-                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_FULL_CHARGE) else 0L
-            cachedMode = mode
-            lastReconcileAt = now
-        }
-        val elapsedSinceReconcile = (now - lastReconcileAt).coerceAtLeast(0L)
-        val liveValue = if (allowed) cachedSotMillis + elapsedSinceReconcile else 0L
-
-        val minuteBucket = liveValue / 60_000L
-        sotValue.text = if (mode == WidgetPreferences.SINCE_FULL_CHARGE &&
-            WidgetPreferences.lastFullCharge(this) == 0L) "—" else SotCalculator.formattedTime(liveValue)
-        if (minuteBucket != lastAnimatedMinute) {
-            lastAnimatedMinute = minuteBucket
-            heroOrb.setProgress(currentDailyProgress(), true)
-            if (android.provider.Settings.Global.getFloat(
-                    contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-                ) > 0f) {
-                sotValue.animate().cancel()
-                sotValue.scaleX = 0.985f
-                sotValue.scaleY = 0.985f
-                sotValue.alpha = 0.82f
-                sotValue.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                    .setDuration(220L).start()
-            }
-        }
-        todayMetric.text = "Today  " + SotCalculator.formattedTime(if (allowed) cachedTodayMillis + elapsedSinceReconcile else 0L)
-        val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
-        val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since boot" else "Since charge"
-        val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(this) == 0L) "—"
-            else SotCalculator.formattedTime(if (allowed) (if (sinceMode == WidgetPreferences.SINCE_RESTART) cachedSinceBootMillis else cachedSinceChargeMillis) + elapsedSinceReconcile else 0L)
-        periodMetric.text = "$sinceLabel  $sinceValue"
-        modeDescription.text = when (mode) {
-            WidgetPreferences.SINCE_RESTART -> "Time accumulated since the latest device boot"
-            WidgetPreferences.SINCE_FULL_CHARGE -> if (WidgetPreferences.lastFullCharge(this) == 0L)
-                "Connect the phone to power at 100% to begin this period"
-            else "Time accumulated since the last recorded full charge"
-            else -> "Live total since 12:00 AM"
-        }
-    }
-
-    private fun marginParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            topMargin = dp(top)
-            bottomMargin = dp(bottom)
-        }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-}
-
-class HeroProgressView(context: Context) : View(context) {
-    private val density = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 6f * density
-        color = 0x33222222
-    }
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 6f * density
-        strokeCap = Paint.Cap.ROUND
-    }
-    private var progress = 0f
-    private var accent = Color.CYAN
-    private var animator: ValueAnimator? = null
-
-    fun setAccent(color: Int) {
-        accent = color
-        arc.color = color
-        arc.setShadowLayer(9f * density, 0f, 0f, color)
-        invalidate()
-    }
-
-    fun setProgress(value: Float, animate: Boolean) {
-        val target = value.coerceIn(0f, 1f)
-        animator?.cancel()
-        if (!animate) {
-            progress = target
-            invalidate()
-            return
-        }
-        animator = ValueAnimator.ofFloat(progress, target).apply {
-            duration = 650L
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener {
-                progress = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val pad = 7f * density
-        val rect = RectF(pad, pad, width - pad, height - pad)
-        canvas.drawArc(rect, 0f, 360f, false, track)
-        canvas.drawArc(rect, -90f, 360f * progress, false, arc)
-        val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
-            alpha = 30
-        }
-        canvas.drawCircle(width / 2f, height / 2f, width.coerceAtMost(height) * 0.27f, centerPaint)
-    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
