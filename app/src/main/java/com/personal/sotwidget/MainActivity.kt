@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.post(tick)
         WidgetUpdater.refresh(this)
+        if (tab == 4 && ::updateStatus.isInitialized) restoreUpdateState()
     }
 
     override fun onPause() {
