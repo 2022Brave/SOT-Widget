@@ -32,6 +32,9 @@ object WidgetPreferences {
     fun setTrackingMode(context: Context, widgetId: Int, value: Int) {
         prefs(context).edit().putInt(widgetModeKey(widgetId), value.coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)).apply()
     }
+    fun clearWidget(context: Context, widgetId: Int) {
+        prefs(context).edit().remove(widgetModeKey(widgetId)).apply()
+    }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LIQUID_GLASS)).apply() }
     fun accent(context: Context) = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)
