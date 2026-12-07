@@ -265,12 +265,13 @@ class MainActivity : Activity() {
         metric(c, "—", "Health status reported by Android", 19, primary(), "battery_health")
         metric(c, "—", "Battery temperature", 19, primary(), "battery_temp")
         metric(c, "—", "Charging cycles (device-reported)", 19, primary(), "battery_cycles")
+        metric(c, "—", "Estimated equivalent full cycles", 19, primary(), "battery_cycles_est")
         metric(c, "—", "Remaining charge counter", 19, primary(), "battery_counter")
-        c.addView(text("Battery health percentage is not a standard public Android reading. This screen shows the reported health state and cycle count only when the device exposes them. It will not invent a health percentage.", 11, muted(), false).apply { setPadding(0, dp(10), 0, 0) })
+        c.addView(text("Battery health percentage is not a standard public Android reading. Device-reported cycle count is shown when available. Otherwise, estimated equivalent cycles are calculated from accumulated battery percentage discharged (100% discharged = 1 cycle). This estimate is approximate and depends on background sampling.", 11, muted(), false).apply { setPadding(0, dp(10), 0, 0) })
         host.addView(c, params(0, 12))
         val note = card()
         note.addView(text("HOW TO READ THESE NUMBERS", 10, muted(), true))
-        note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Cycle count appears only when Android/device firmware exposes it.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
+        note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Device cycle count is hardware-reported; equivalent cycles are estimated from discharge.\n• Estimated cycles can undercount when Android restricts background sampling.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
         host.addView(note)
     }
 
@@ -519,6 +520,7 @@ class MainActivity : Activity() {
         put("battery_health", BatteryMonitor.healthLabel(b.health))
         put("battery_temp", String.format(Locale.US, "%.1f °C", b.temperatureC))
         put("battery_cycles", if (b.cycleCount >= 0) b.cycleCount.toString() else "Not exposed")
+        put("battery_cycles_est", String.format(Locale.US, "%.2f", ChargeTracker.estimatedEquivalentCycles(this)) + " cycles")
         put("battery_counter", if (b.chargeCounterUah > 0) String.format(Locale.US, "%.0f mAh", b.chargeCounterUah / 1000f) else "Not exposed")
     }
 
