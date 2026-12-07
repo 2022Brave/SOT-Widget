@@ -32,7 +32,18 @@ object SotWidgetRenderer {
             val mode = WidgetPreferences.trackingMode(context, id)
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
             val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
-            val views = RemoteViews(context.packageName, layout)
+            val options = manager.getAppWidgetOptions(id)
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            val widthDp = maxOf(minWidth, maxWidth)
+            val heightDp = maxOf(minHeight, maxHeight)
+            // The wide 4x1 card has a horizontal information hierarchy; larger cards
+            // retain the vertical dashboard with the full detail stack.
+            val selectedLayout = if (kind == Kind.CARD && widthDp >= 230 && heightDp in 1..115)
+                R.layout.widget_sot_wide else layout
+            val views = RemoteViews(context.packageName, selectedLayout)
             views.setFloat(R.id.widget_background, "setAlpha", WidgetPreferences.opacity(context, id) / 100f)
             views.setInt(R.id.widget_background, "setBackgroundResource", backgroundFor(theme, corner, kind))
             views.setTextColor(R.id.period_label, colors.accent)
@@ -61,13 +72,10 @@ object SotWidgetRenderer {
             val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.period_label, cyclePending)
             if (kind == Kind.CARD) {
-                val options = manager.getAppWidgetOptions(id)
-                val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-                val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                // Launcher options are reported in dp. A standard 4x2 card is ~250dp wide;
-                // don't classify it as narrow or hide its headline analytics.
-                val compact = width in 1..179
-                val short = height in 1..99
+                // Launcher options are reported in dp. Use the actual resize envelope
+                // to keep the 4x1 horizontal layout distinct from the 4x2 dashboard.
+                val compact = widthDp in 1..179
+                val short = heightDp in 1..99
                 val reduced = compact || short
                 views.setViewVisibility(R.id.widget_ring, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.widget_cycle, if (reduced) View.GONE else View.VISIBLE)
