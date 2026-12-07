@@ -31,6 +31,7 @@ object UpdateManager {
     private const val PREFS = "sot_widget_app_updates"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_SHA256 = "download_sha256"
+    private const val KEY_TARGET_VERSION_CODE = "download_target_version_code"
 
     fun checkLatest(context: Context, callback: (AppRelease?, String?) -> Unit) {
         Thread {
@@ -105,12 +106,16 @@ object UpdateManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putLong(KEY_DOWNLOAD_ID, id)
             .putString(KEY_SHA256, release.sha256)
+            .putInt(KEY_TARGET_VERSION_CODE, release.versionCode)
             .apply()
         return id
     }
 
     fun savedDownloadId(context: Context): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_DOWNLOAD_ID, -1L)
+
+    fun savedTargetVersionCode(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_TARGET_VERSION_CODE, 0)
 
     fun downloadState(context: Context, id: Long): UpdateDownloadState? {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -161,6 +166,7 @@ object UpdateManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_DOWNLOAD_ID)
             .remove(KEY_SHA256)
+            .remove(KEY_TARGET_VERSION_CODE)
             .apply()
     }
 
