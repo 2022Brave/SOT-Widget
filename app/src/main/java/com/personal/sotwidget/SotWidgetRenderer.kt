@@ -32,6 +32,7 @@ object SotWidgetRenderer {
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
             val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
             val views = RemoteViews(context.packageName, layout)
+            views.setFloat(R.id.widget_root, "setAlpha", WidgetPreferences.opacity(context, id) / 100f)
             views.setInt(R.id.widget_root, "setBackgroundResource", backgroundFor(theme, WidgetPreferences.corner(context), kind))
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
