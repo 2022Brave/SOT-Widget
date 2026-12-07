@@ -51,15 +51,18 @@ object SotWidgetRenderer {
                 val options = manager.getAppWidgetOptions(id)
                 val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
                 val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                val narrow = width in 1..279
-                val short = height in 1..134
-                views.setViewVisibility(R.id.widget_ring, if (narrow || short) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_cycle, if (narrow || short) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_refresh, if (narrow || short) View.GONE else View.VISIBLE)
+                // Launcher options are reported in dp. A standard 4x2 card is ~250dp wide;
+                // don't classify it as narrow or hide its headline analytics.
+                val compact = width in 1..179
+                val short = height in 1..99
+                val reduced = compact || short
+                views.setViewVisibility(R.id.widget_ring, if (reduced) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_cycle, if (reduced) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_refresh, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_summary, if (short) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_detail, if (short) View.GONE else View.VISIBLE)
-                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (narrow) 21f else 24f)
-                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (narrow) 21f else 24f)
+                views.setViewVisibility(R.id.battery_detail, if (reduced) View.GONE else View.VISIBLE)
+                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
+                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
                 views.setTextColor(R.id.widget_title, colors.primary)
                 views.setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
                 views.setTextColor(R.id.today_metric, colors.secondary)
