@@ -93,6 +93,8 @@ jobs:
           curl -fsSL "$OLD_URL" -o "$RUNNER_TEMP/sot-widget-v1.0.0.apk"
           OLD_CERT="$("$APKSIGNER" verify --print-certs "$RUNNER_TEMP/sot-widget-v1.0.0.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
           NEW_CERT="$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+          echo "Existing v1.0.0 certificate SHA-256: $OLD_CERT"
+          echo "Current candidate-build certificate SHA-256: $NEW_CERT"
           if [ -z "$OLD_CERT" ] || [ -z "$NEW_CERT" ] || [ "$OLD_CERT" != "$NEW_CERT" ]; then
             echo "::error::The new APK signing certificate does not match v1.0.0. Do not install or publish this build."
             exit 1
