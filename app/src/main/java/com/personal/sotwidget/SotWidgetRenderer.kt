@@ -73,6 +73,7 @@ object SotWidgetRenderer {
                 views.setViewVisibility(R.id.widget_refresh, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_summary, if (short) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_detail, if (reduced) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.battery_extra, if (short) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.today_metric, if (short) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.period_metric, if (short) View.GONE else View.VISIBLE)
                 views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
@@ -83,6 +84,7 @@ object SotWidgetRenderer {
                 views.setTextColor(R.id.period_metric, colors.secondary)
                 views.setTextColor(R.id.battery_summary, colors.accent)
                 views.setTextColor(R.id.battery_detail, colors.secondary)
+                views.setTextColor(R.id.battery_extra, colors.secondary)
                 val pill = when (theme) {
                     WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
                     WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
@@ -106,6 +108,15 @@ object SotWidgetRenderer {
                 views.setTextViewText(R.id.battery_detail,
                     String.format(Locale.US, "%.2fV", battery.voltageV) + " · " + current +
                         " · SESSION PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.currentSessionPeak(context)))
+                val cycles = if (battery.cycleCount >= 0) "${battery.cycleCount} HW" else
+                    String.format(Locale.US, "%.1f EST", ChargeTracker.estimatedEquivalentCycles(context))
+                val temperature = if (battery.temperatureC > 0f)
+                    String.format(Locale.US, "%.1f°C", battery.temperatureC) else "TEMP n/a"
+                views.setTextViewText(R.id.battery_extra,
+                    temperature + " · HEALTH " + BatteryMonitor.healthLabel(battery.health).uppercase(Locale.US) +
+                        " · CYCLES " + cycles)
+                views.setTextViewText(R.id.widget_status,
+                    if (battery.plugged != 0) "● CHARGING" else "● ON BATTERY")
                 val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
                 val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
