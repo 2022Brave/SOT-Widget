@@ -89,7 +89,12 @@ object SotWidgetRenderer {
                 views.setTextViewText(R.id.battery_detail,
                     String.format(Locale.US, "%.2fV", battery.voltageV) + " · " + current +
                         " · SESSION PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.currentSessionPeak(context)))
-                val cycle = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+                val cycleProvider = when (kind) {
+                    Kind.CARD -> SotCardWidgetProvider::class.java
+                    Kind.RING -> SotRingWidgetProvider::class.java
+                    Kind.COMPACT -> SotCompactWidgetProvider::class.java
+                }
+                val cycle = Intent(context, cycleProvider).setAction(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
