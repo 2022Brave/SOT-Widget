@@ -26,6 +26,12 @@ object WidgetPreferences {
     const val SINCE_RESTART = 1
     const val SINCE_FULL_CHARGE = 2
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun widgetModeKey(widgetId: Int) = "widget_tracking_mode_$widgetId"
+    fun trackingMode(context: Context, widgetId: Int): Int =
+        prefs(context).getInt(widgetModeKey(widgetId), trackingMode(context)).coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)
+    fun setTrackingMode(context: Context, widgetId: Int, value: Int) {
+        prefs(context).edit().putInt(widgetModeKey(widgetId), value.coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)).apply()
+    }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LIQUID_GLASS)).apply() }
     fun accent(context: Context) = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)
