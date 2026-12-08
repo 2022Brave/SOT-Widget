@@ -130,7 +130,7 @@ jobs:
           import pathlib, re, sys
           def fingerprint(path):
               output = pathlib.Path(path).read_text(errors="replace")
-              matches = re.findall(r"(?im)^.*certificate SHA-256 digest:\\s*([0-9a-f:]+)\\s*$", output)
+              matches = re.findall(r"(?im)^.*certificate SHA-256 digest:\s*([0-9a-f:]+)\s*$", output)
               if not matches:
                   print(f"::error::Could not extract SHA-256 certificate fingerprint from {path}.")
                   print(output)
