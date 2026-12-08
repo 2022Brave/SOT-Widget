@@ -31,6 +31,8 @@ object WidgetPreferences {
     private fun widgetThemeKey(widgetId: Int) = "widget_theme_$widgetId"
     private fun widgetAccentKey(widgetId: Int) = "widget_accent_$widgetId"
     private fun widgetCornerKey(widgetId: Int) = "widget_corner_$widgetId"
+    private fun widgetShowBatteryKey(widgetId: Int) = "widget_show_battery_$widgetId"
+    private fun widgetShowRingKey(widgetId: Int) = "widget_show_ring_$widgetId"
     fun trackingMode(context: Context, widgetId: Int): Int =
         prefs(context).getInt(widgetModeKey(widgetId), trackingMode(context)).coerceIn(SINCE_MIDNIGHT, SINCE_FULL_CHARGE)
     fun setTrackingMode(context: Context, widgetId: Int, value: Int) {
@@ -62,11 +64,22 @@ object WidgetPreferences {
     fun setCorner(context: Context, widgetId: Int, value: Int) {
         prefs(context).edit().putInt(widgetCornerKey(widgetId), value.coerceIn(CORNER_SOFT, CORNER_PILL)).apply()
     }
+    fun showBattery(context: Context, widgetId: Int): Boolean =
+        prefs(context).getBoolean(widgetShowBatteryKey(widgetId), true)
+    fun setShowBattery(context: Context, widgetId: Int, value: Boolean) {
+        prefs(context).edit().putBoolean(widgetShowBatteryKey(widgetId), value).apply()
+    }
+    fun showRing(context: Context, widgetId: Int): Boolean =
+        prefs(context).getBoolean(widgetShowRingKey(widgetId), true)
+    fun setShowRing(context: Context, widgetId: Int, value: Boolean) {
+        prefs(context).edit().putBoolean(widgetShowRingKey(widgetId), value).apply()
+    }
     fun clearWidget(context: Context, widgetId: Int) {
         prefs(context).edit()
             .remove(widgetModeKey(widgetId)).remove(widgetOpacityKey(widgetId))
             .remove(widgetThemeKey(widgetId)).remove(widgetAccentKey(widgetId))
-            .remove(widgetCornerKey(widgetId)).apply()
+            .remove(widgetCornerKey(widgetId)).remove(widgetShowBatteryKey(widgetId))
+            .remove(widgetShowRingKey(widgetId)).apply()
     }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LIQUID_GLASS)).apply() }
