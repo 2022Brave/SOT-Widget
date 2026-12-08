@@ -260,12 +260,36 @@ class MainActivity : Activity() {
         history.addView(text("RECENT CHARGING SESSIONS", 10, muted(), true))
         val sessions = ChargeTracker.sessions(this).filter { it.durationMs >= 60_000L && it.peakWatts > 0f }
         if (sessions.isEmpty()) history.addView(text("Completed charging sessions will appear here.", 12, muted(), false))
-        sessions.take(6).forEach { session ->
+        val recentSessions = sessions.take(6)
+        val maxPeak = (recentSessions.maxOfOrNull { it.peakWatts } ?: 1f).coerceAtLeast(1f)
+        recentSessions.forEach { session ->
             val date = java.text.SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(java.util.Date(session.startedAt))
-            metric(history, String.format(Locale.US, "%.1f W", session.peakWatts),
-                date + " · " + SotCalculator.formattedTime(session.durationMs) + " · " + session.charger,
-                15, primary(), null)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(9), 0, dp(5))
+            }
+            row.addView(text(
+                String.format(Locale.US, "%.1f W", session.peakWatts) + "   ·   " +
+                    date + "   ·   " + session.startLevel + "% → " + session.endLevel + "%",
+                12, primary(), true
+            ))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = (session.peakWatts / maxPeak * 100f).toInt().coerceIn(0, 100)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent())
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+            }
+            row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
+            row.addView(text(
+                SotCalculator.formattedTime(session.durationMs) + " · " + session.charger,
+                10, muted(), false
+            ).apply { setPadding(0, dp(4), 0, 0) })
+            history.addView(row)
         }
+        if (recentSessions.isNotEmpty()) history.addView(text(
+            "Bars compare recorded session peak battery-side power, not wall-charger output.",
+            10, muted(), false
+        ).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(history)
     }
 
@@ -284,7 +308,71 @@ class MainActivity : Activity() {
         val note = card()
         note.addView(text("HOW TO READ THESE NUMBERS", 10, muted(), true))
         note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Device cycle count is hardware-reported; equivalent cycles are estimated from discharge.\n• Estimated cycles can undercount when Android restricts background sampling.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
-        host.addView(note)
+        host.addView(note, params(0, 12))
+
+        val trend = card()
+        trend.addView(text("BATTERY TREND · LAST 7 DAYS", 10, muted(), true))
+        val samples = BatteryHistory.samples(this)
+        if (samples.isEmpty()) {
+            trend.addView(text("Battery trends will appear as the app and scheduled tracker collect samples.", 12, muted(), false)
+                .apply { setPadding(0, dp(8), 0, 0) })
+        } else {
+            val labelFormat = java.text.SimpleDateFormat("EEE · dd MMM", Locale.getDefault())
+            val calendar = java.util.Calendar.getInstance()
+            val dayStarts = (6 downTo 0).map { offset ->
+                (calendar.clone() as java.util.Calendar).apply {
+                    add(java.util.Calendar.DAY_OF_YEAR, -offset)
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }.timeInMillis
+            }
+            dayStarts.forEach { dayStart ->
+                val daySamples = samples.filter {
+                    val sampleDay = java.util.Calendar.getInstance().apply { timeInMillis = it.timestamp }
+                    sampleDay.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    sampleDay.set(java.util.Calendar.MINUTE, 0)
+                    sampleDay.set(java.util.Calendar.SECOND, 0)
+                    sampleDay.set(java.util.Calendar.MILLISECOND, 0)
+                    sampleDay.timeInMillis == dayStart
+                }
+                if (daySamples.isNotEmpty()) {
+                    val first = daySamples.first()
+                    val last = daySamples.last()
+                    val temperatures = daySamples.map { it.temperatureC }.filter { it > 0f }
+                    val temperatureText = if (temperatures.isNotEmpty())
+                        String.format(Locale.US, "%.1f–%.1f°C", temperatures.minOrNull(), temperatures.maxOrNull())
+                    else "Temperature unavailable"
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(0, dp(9), 0, dp(4))
+                    }
+                    row.addView(text(
+                        labelFormat.format(java.util.Date(dayStart)) + "   ·   " +
+                            first.level + "% → " + last.level + "%",
+                        12, primary(), true
+                    ))
+                    val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 100
+                        progress = last.level.coerceIn(0, 100)
+                        progressTintList = android.content.res.ColorStateList.valueOf(accent())
+                        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+                    }
+                    row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
+                    row.addView(text(
+                        temperatureText + " · " + daySamples.size + " samples",
+                        10, muted(), false
+                    ).apply { setPadding(0, dp(4), 0, 0) })
+                    trend.addView(row)
+                }
+            }
+            trend.addView(text(
+                "Trends use periodic device readings. Gaps can occur when Android limits background work.",
+                10, muted(), false
+            ).apply { setPadding(0, dp(8), 0, 0) })
+        }
+        host.addView(trend)
     }
 
     private fun settingsPage() {
@@ -623,6 +711,12 @@ class MainActivity : Activity() {
                 add("Battery", exportedAt, "Current", if (snapshot.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.0f mA", snapshot.currentMa))
                 add("Battery", exportedAt, "Hardware cycle count", if (snapshot.cycleCount >= 0) snapshot.cycleCount.toString() else "Not exposed")
                 add("Battery", exportedAt, "Estimated equivalent cycles", String.format(Locale.US, "%.2f", ChargeTracker.estimatedEquivalentCycles(this)))
+                BatteryHistory.samples(this).forEach { sample ->
+                    add("Battery history", dateFormat.format(java.util.Date(sample.timestamp)), "Battery level",
+                        sample.level.toString() + "%",
+                        String.format(Locale.US, "Temperature=%.1f°C; Voltage=%.3fV; Current=%.0fmA; Power=%.2fW; Source=%s",
+                            sample.temperatureC, sample.voltageV, sample.currentMa, sample.powerW, sample.source))
+                }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                     writer.appendLine("Section,Date,Metric,Value,Details")
                     rows.forEach { row -> writer.appendLine(row.joinToString(",") { csvEscape(it) }) }
