@@ -416,6 +416,7 @@ class MainActivity : Activity() {
 
         val permissions = settingsSection("PERMISSIONS & ACCESS", false) { body ->
             body.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
+            if (BuildConfig.BUILD_TYPE == "launcherPreview") return@settingsSection
             body.addView(action("Allow app updates to be installed") {
                 startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
             }, params(8, 0))
@@ -433,6 +434,7 @@ class MainActivity : Activity() {
         }
         host.addView(data, params(0, 10))
 
+        if (BuildConfig.BUILD_TYPE == "launcherPreview") return
         val updates = settingsSection("SOFTWARE UPDATES", true) { body ->
             updateStatus = text("Checking GitHub Releases…", 15, primary(), true)
             updateNotes = text("Signed updates are verified before Android's installer opens.", 11, muted(), false)

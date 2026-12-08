@@ -20,6 +20,14 @@ gradle assembleDebug
 
 The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads it as the `SOT-Widget-APK` artifact.
 
+## Test widget placement on your phone
+
+Download the **SOT-Widget-Launcher-Preview** artifact from the Actions run for the commit you want to test. Extract the ZIP and install `app-launcherPreview.apk`. **SOT Widget Preview** uses its own package (`com.personal.sotwidget.preview`), preferences and charging history, so it installs alongside the signed release. To build it locally, run `gradle assembleLauncherPreview`.
+
+1. Open **SOT Widget Preview** and grant Usage Access to that app.
+2. In the launcher widget picker, choose **SOT Widget Preview**. Add Compact Pill, Neon Ring and Live Activity Card. After each Save, check that the selected period and timer appear.
+3. Resize the card from tall to short and wide. Check that it switches layouts and that the period and refresh controls work. Cycle the period on one instance and check that the others keep their periods.
+
 ## First launch
 
 1. Install and open **SOT Widget**.
