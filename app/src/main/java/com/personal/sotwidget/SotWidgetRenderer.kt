@@ -46,8 +46,12 @@ object SotWidgetRenderer {
             val selectedLayout = if (kind == Kind.CARD && widthDp >= 230 && heightDp in 1..115)
                 R.layout.widget_sot_wide else layout
             val views = RemoteViews(context.packageName, selectedLayout)
-            views.setFloat(R.id.widget_background, "setAlpha", WidgetPreferences.opacity(context, id) / 100f)
-            views.setInt(R.id.widget_background, "setBackgroundResource", backgroundFor(theme, corner, kind))
+            // Use only documented RemoteViews ImageView operations here. Reflective
+            // View.setAlpha / View.setBackgroundResource calls can fail while the
+            // launcher applies the remote layout and cause "Couldn't add widget".
+            views.setImageViewResource(R.id.widget_background, backgroundFor(theme, corner, kind))
+            views.setInt(R.id.widget_background, "setImageAlpha",
+                (WidgetPreferences.opacity(context, id) * 255 / 100).coerceIn(0, 255))
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
@@ -97,14 +101,8 @@ object SotWidgetRenderer {
                 views.setTextColor(R.id.battery_summary, colors.accent)
                 views.setTextColor(R.id.battery_detail, colors.secondary)
                 views.setTextColor(R.id.battery_extra, colors.secondary)
-                val pill = when (theme) {
-                    WidgetPreferences.LIGHT -> R.drawable.bg_widget_pill_light
-                    WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_pill_glass
-                    else -> R.drawable.bg_widget_pill_amoled
-                }
-                views.setInt(R.id.widget_status, "setBackgroundResource", pill)
-                views.setInt(R.id.widget_cycle, "setBackgroundResource", pill)
-                views.setInt(R.id.widget_refresh, "setBackgroundResource", pill)
+                // Keep pill surfaces defined in XML; do not mutate view backgrounds
+                // through reflective RemoteViews method dispatch.
                 val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
                 val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since Boot" else "Since Charge"
                 val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L) "—"
