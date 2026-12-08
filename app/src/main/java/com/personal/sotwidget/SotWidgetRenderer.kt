@@ -50,7 +50,7 @@ object SotWidgetRenderer {
             // View.setAlpha / View.setBackgroundResource calls can fail while the
             // launcher applies the remote layout and cause "Couldn't add widget".
             views.setImageViewResource(R.id.widget_background, backgroundFor(theme, corner, kind))
-            views.setImageViewAlpha(R.id.widget_background,
+            views.setInt(R.id.widget_background, "setImageAlpha",
                 (WidgetPreferences.opacity(context, id) * 255 / 100).coerceIn(0, 255))
             views.setTextColor(R.id.period_label, colors.accent)
             views.setTextColor(R.id.time_value, colors.primary)
