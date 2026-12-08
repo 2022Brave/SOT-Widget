@@ -4,10 +4,13 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -23,6 +26,11 @@ class WidgetConfigActivity : Activity() {
     private lateinit var themeGroup: RadioGroup
     private lateinit var accentGroup: RadioGroup
     private lateinit var cornerGroup: RadioGroup
+    private lateinit var showBatteryToggle: CheckBox
+    private lateinit var showRingToggle: CheckBox
+    private lateinit var previewCard: LinearLayout
+    private lateinit var previewTime: TextView
+    private lateinit var previewLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,150 +41,266 @@ class WidgetConfigActivity : Activity() {
             return
         }
 
-        val pad = (24 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            setBackgroundColor(Color.rgb(5, 9, 14))
+            setPadding(dp(20), dp(20), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(5, 7, 10))
         }
         root.addView(TextView(this).apply {
-            text = "WIDGET PERSONALISATION"
-            textSize = 18f
-            setTextColor(Color.WHITE)
+            text = "SOT  /  WIDGET SETTINGS"
+            textSize = 10f
+            letterSpacing = 0.14f
+            setTextColor(Color.rgb(0, 217, 245))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         root.addView(TextView(this).apply {
-            text = "These settings apply only to this widget on your home screen."
-            textSize = 13f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, pad / 3, 0, pad)
+            text = "Make it yours."
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(7), 0, dp(4))
         })
-
         root.addView(TextView(this).apply {
-            text = "SCREEN-TIME PERIOD"
-            textSize = 11f
-            setTextColor(Color.rgb(0, 217, 245))
+            text = "Every setting below applies only to this widget instance."
+            textSize = 12f
+            setTextColor(Color.rgb(145, 157, 170))
+            setPadding(0, 0, 0, dp(16))
         })
-        modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val modes = listOf(
-            "Since midnight" to WidgetPreferences.SINCE_MIDNIGHT,
-            "Since phone restart" to WidgetPreferences.SINCE_RESTART,
-            "Since last charge" to WidgetPreferences.SINCE_FULL_CHARGE
-        )
-        modes.forEach { (label, value) ->
-            modeGroup.addView(RadioButton(this).apply {
-                id = value + 1
-                tag = value
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-            })
-        }
-        modeGroup.check(WidgetPreferences.trackingMode(this, widgetId) + 1)
-        root.addView(modeGroup, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-        fun addChoiceGroup(title: String, choices: List<Pair<String, Int>>, selected: Int): RadioGroup {
-            root.addView(TextView(this).apply {
-                text = title
-                textSize = 11f
-                setTextColor(Color.rgb(0, 217, 245))
-                setPadding(0, pad, 0, 0)
-            })
-            val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-            choices.forEach { (label, value) ->
-                group.addView(RadioButton(this).apply {
-                    id = value + 1
-                    tag = value
-                    text = label
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-                })
-            }
-            group.check(selected + 1)
-            root.addView(group, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            return group
+        previewCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
+        previewLabel = TextView(this).apply {
+            text = "TODAY · SINCE MIDNIGHT"
+            textSize = 9f
+            letterSpacing = 0.1f
+            setTextColor(Color.rgb(0, 217, 245))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        previewTime = TextView(this).apply {
+            text = "05:42:18"
+            textSize = 27f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+            setPadding(0, dp(5), 0, 0)
+        }
+        previewCard.addView(previewLabel)
+        previewCard.addView(previewTime)
+        root.addView(previewCard, params(0, 14))
+
+        modeGroup = makeRadioGroup(
+            listOf(
+                "Since midnight" to WidgetPreferences.SINCE_MIDNIGHT,
+                "Since phone restart" to WidgetPreferences.SINCE_RESTART,
+                "Since last charge" to WidgetPreferences.SINCE_FULL_CHARGE
+            ),
+            WidgetPreferences.trackingMode(this, widgetId)
+        )
+        root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
+
         themeGroup = addChoiceGroup("WIDGET THEME", listOf(
             "AMOLED dark" to WidgetPreferences.AMOLED,
             "Light" to WidgetPreferences.LIGHT,
             "Liquid Glass" to WidgetPreferences.LIQUID_GLASS
-        ), WidgetPreferences.theme(this, widgetId))
+        ), WidgetPreferences.theme(this, widgetId), root)
         accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
             "Electric cyan" to WidgetPreferences.ACCENT_CYAN,
             "Emerald" to WidgetPreferences.ACCENT_EMERALD,
             "Violet" to WidgetPreferences.ACCENT_VIOLET,
             "Amber" to WidgetPreferences.ACCENT_AMBER
-        ), WidgetPreferences.accent(this, widgetId))
+        ), WidgetPreferences.accent(this, widgetId), root)
         cornerGroup = addChoiceGroup("CORNER STYLE", listOf(
             "Soft" to WidgetPreferences.CORNER_SOFT,
             "Rounded" to WidgetPreferences.CORNER_ROUNDED,
             "Pill" to WidgetPreferences.CORNER_PILL
-        ), WidgetPreferences.corner(this, widgetId))
+        ), WidgetPreferences.corner(this, widgetId), root)
 
-        root.addView(TextView(this).apply {
-            text = "BACKGROUND OPACITY"
-            textSize = 11f
-            setTextColor(Color.rgb(0, 217, 245))
-            setPadding(0, pad, 0, 0)
-        })
+        val visibility = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        showBatteryToggle = CheckBox(this).apply {
+            text = "Show battery and charging details"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            isChecked = WidgetPreferences.showBattery(this@WidgetConfigActivity, widgetId)
+        }
+        showRingToggle = CheckBox(this).apply {
+            text = "Show progress ring"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            isChecked = WidgetPreferences.showRing(this@WidgetConfigActivity, widgetId)
+        }
+        visibility.addView(showBatteryToggle)
+        visibility.addView(showRingToggle)
+        root.addView(section("VISIBLE METRICS", visibility), params(0, 10))
+
+        val opacityContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
         opacityLabel = TextView(this).apply {
-            textSize = 15f
+            textSize = 13f
             setTextColor(Color.WHITE)
         }
-        root.addView(opacityLabel)
         opacitySlider = SeekBar(this).apply {
             max = 65
             progress = WidgetPreferences.opacity(this@WidgetConfigActivity, widgetId) - 35
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    opacityLabel.text = "${progress + 35}%"
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
         }
-        opacityLabel.text = "${opacitySlider.progress + 35}%"
-        root.addView(opacitySlider)
+        opacityLabel.text = "Background opacity · \${opacitySlider.progress + 35}%"
+        opacitySlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                opacityLabel.text = "Background opacity · \${progress + 35}%"
+                renderPreview()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        opacityContent.addView(opacityLabel)
+        opacityContent.addView(opacitySlider)
+        root.addView(section("TRANSPARENCY", opacityContent), params(0, 12))
+
+        val listener = RadioGroup.OnCheckedChangeListener { _, _ -> renderPreview() }
+        modeGroup.setOnCheckedChangeListener(listener)
+        themeGroup.setOnCheckedChangeListener(listener)
+        accentGroup.setOnCheckedChangeListener(listener)
+        cornerGroup.setOnCheckedChangeListener(listener)
+        renderPreview()
 
         val saveButton = Button(this).apply {
             text = "SAVE WIDGET"
             isAllCaps = false
             textSize = 14f
             setTextColor(Color.rgb(3, 15, 20))
-            background = android.graphics.drawable.GradientDrawable().apply {
+            background = GradientDrawable().apply {
                 setColor(Color.rgb(0, 217, 245))
-                cornerRadius = 14 * resources.displayMetrics.density
+                cornerRadius = dp(14).toFloat()
             }
-            minHeight = (48 * resources.displayMetrics.density).toInt()
+            minHeight = dp(50)
             setOnClickListener {
-                val selected = modeGroup.findViewById<RadioButton>(modeGroup.checkedRadioButtonId)
-                val mode = (selected?.tag as? Int) ?: WidgetPreferences.SINCE_MIDNIGHT
-                fun selected(group: RadioGroup, fallback: Int): Int =
-                    (group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Int) ?: fallback
-                WidgetPreferences.setTrackingMode(this@WidgetConfigActivity, widgetId, mode)
-                WidgetPreferences.setTheme(this@WidgetConfigActivity, widgetId, selected(themeGroup, WidgetPreferences.AMOLED))
-                WidgetPreferences.setAccent(this@WidgetConfigActivity, widgetId, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
-                WidgetPreferences.setCorner(this@WidgetConfigActivity, widgetId, selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
+                WidgetPreferences.setTrackingMode(this@WidgetConfigActivity, widgetId,
+                    selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT))
+                WidgetPreferences.setTheme(this@WidgetConfigActivity, widgetId,
+                    selected(themeGroup, WidgetPreferences.AMOLED))
+                WidgetPreferences.setAccent(this@WidgetConfigActivity, widgetId,
+                    selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
+                WidgetPreferences.setCorner(this@WidgetConfigActivity, widgetId,
+                    selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
-                // Android invokes the widget provider's initial onUpdate after RESULT_OK.
-                // Do not run the full renderer before returning control to the launcher.
+                WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
+                WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
                 finish()
             }
         }
-        root.addView(saveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = pad
-        })
+        root.addView(saveButton, params(0, 0))
+
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            setPadding(0, 0, 0, pad / 2)
             addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         setContentView(scroll)
     }
+
+    private fun makeRadioGroup(choices: List<Pair<String, Int>>, selected: Int): RadioGroup {
+        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        choices.forEach { (label, value) ->
+            group.addView(RadioButton(this).apply {
+                id = value + 1
+                tag = value
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                setPadding(0, dp(3), 0, dp(3))
+            })
+        }
+        group.check(selected + 1)
+        return group
+    }
+
+    private fun addChoiceGroup(
+        title: String,
+        choices: List<Pair<String, Int>>,
+        selected: Int,
+        root: LinearLayout
+    ): RadioGroup {
+        val group = makeRadioGroup(choices, selected)
+        root.addView(section(title, group), params(0, 10))
+        return group
+    }
+
+    private fun section(title: String, content: View): LinearLayout {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 18, 25))
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), Color.rgb(34, 45, 58))
+            }
+        }
+        container.addView(TextView(this).apply {
+            text = title
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(0, 217, 245))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(7))
+        })
+        container.addView(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        return container
+    }
+
+    private fun selected(group: RadioGroup, fallback: Int): Int =
+        (group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Int) ?: fallback
+
+    private fun renderPreview() {
+        if (!::previewCard.isInitialized || !::opacitySlider.isInitialized) return
+        val theme = selected(themeGroup, WidgetPreferences.AMOLED)
+        val accent = when (selected(accentGroup, WidgetPreferences.ACCENT_CYAN)) {
+            WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
+            WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
+            WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
+            else -> Color.rgb(0, 217, 245)
+        }
+        val corner = when (selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)) {
+            WidgetPreferences.CORNER_SOFT -> dp(12).toFloat()
+            WidgetPreferences.CORNER_PILL -> dp(40).toFloat()
+            else -> dp(20).toFloat()
+        }
+        val surface = when (theme) {
+            WidgetPreferences.LIGHT -> Color.rgb(239, 244, 249)
+            WidgetPreferences.LIQUID_GLASS -> Color.rgb(29, 42, 56)
+            else -> Color.rgb(5, 9, 14)
+        }
+        previewCard.background = GradientDrawable().apply {
+            setColor(surface)
+            cornerRadius = corner
+            setStroke(dp(1), accent)
+            alpha = (opacitySlider.progress + 35) * 255 / 100
+        }
+        previewLabel.setTextColor(accent)
+        previewTime.setTextColor(if (theme == WidgetPreferences.LIGHT) Color.rgb(15, 23, 42) else Color.WHITE)
+        previewLabel.text = when (selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)) {
+            WidgetPreferences.SINCE_RESTART -> "SINCE PHONE RESTART"
+            WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
+            else -> "TODAY · SINCE MIDNIGHT"
+        }
+    }
+
+    private fun params(top: Int, bottom: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply {
+        topMargin = dp(top)
+        bottomMargin = dp(bottom)
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
