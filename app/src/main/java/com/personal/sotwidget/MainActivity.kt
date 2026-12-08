@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var updateButton: TextView
     private var tab = 0
     private lateinit var headline: TextView
+    private lateinit var eyebrow: TextView
     private val settingsExpanded = mutableMapOf<String, Boolean>()
     private var updateCheckInFlight = false
     private var hasUpdateCheck = false
@@ -109,7 +110,8 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(14)) }
-        header.addView(text("SOT  /  DEVICE INSIGHTS", 11, readableAccent(), true).apply { letterSpacing = 0.14f })
+        eyebrow = text("SOT  /  DEVICE INSIGHTS", 11, readableAccent(), true).apply { letterSpacing = 0.14f }
+        header.addView(eyebrow)
         headline = text("Your screen time", 30, primary(), true).apply { setPadding(0, dp(7), 0, dp(5)) }
         header.addView(headline)
         status = text("Live device telemetry", 12, muted(), false)
@@ -147,6 +149,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK)
         headline.text = listOf("Your screen time", "Your app usage", "Charging insights", "Battery health", "Make it yours")[tab]
         headline.setTextColor(primary())
+        eyebrow.setTextColor(readableAccent())
         status.setTextColor(muted())
         window.statusBarColor = if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK
         window.navigationBarColor = window.statusBarColor
@@ -949,7 +952,9 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null)
             .show()
     }
-    private fun put(tag: String, value: String) { host.findViewWithTag<TextView>(tag)?.text = value }
+    private fun put(tag: String, value: String) {
+        host.findViewWithTag<TextView>(tag)?.let { if (it.text.toString() != value) it.text = value }
+    }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
         val v = text(value, size, color, true); if (tag != null) v.tag = tag
@@ -967,7 +972,7 @@ class MainActivity : Activity() {
     }
     private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
         text = value; textSize = size.toFloat(); includeFontPadding = false
-        setTextColor(if (color == Color.WHITE && isLight()) Color.rgb(15, 23, 42) else color)
+        setTextColor(if (color == Color.WHITE && isLight()) Color.rgb(15, 23, 42) else if (color == accent() && isLight()) readableAccent() else color)
         if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
     }
     private fun action(title: String, click: () -> Unit) = text(title, 13, Color.BLACK, true).apply {
