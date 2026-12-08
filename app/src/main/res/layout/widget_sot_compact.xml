@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:clickable="true"
     android:focusable="true">
-    <View
+    <FrameLayout
         android:id="@+id/widget_background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -17,7 +17,7 @@
         android:paddingHorizontal="16dp"
         android:paddingVertical="8dp">
 
-        <View
+        <FrameLayout
             android:layout_width="3dp"
             android:layout_height="30dp"
             android:layout_marginEnd="11dp"

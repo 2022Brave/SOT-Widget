@@ -29,6 +29,12 @@ class MainActivity : Activity() {
     private lateinit var updateProgress: ProgressBar
     private lateinit var updateButton: TextView
     private var tab = 0
+    private lateinit var headline: TextView
+    private val settingsExpanded = mutableMapOf<String, Boolean>()
+    private var updateCheckInFlight = false
+    private var hasUpdateCheck = false
+    private var lastUpdateCheckAt = 0L
+    private var lastUpdateError: String? = null
     private var release: AppRelease? = null
     private var downloadId = -1L
     private var sotReconciledAt = 0L
@@ -101,7 +107,8 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(14)) }
         header.addView(text("SOT  /  BATTERY INTELLIGENCE", 10, accent(), true))
-        header.addView(text("Know every charge.", 25, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
+        headline = text("Know every charge.", 25, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) }
+        header.addView(headline)
         status = text("Live device telemetry", 12, muted(), false)
         header.addView(status)
         root.addView(header)
@@ -130,6 +137,7 @@ class MainActivity : Activity() {
 
     private fun showTab() {
         root.setBackgroundColor(if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK)
+        if (::headline.isInitialized) headline.setTextColor(if (isLight()) Color.rgb(15, 23, 42) else Color.WHITE)
         host.removeAllViews()
         val tabs = root.getChildAt(1) as LinearLayout
         for (i in 0 until tabs.childCount) {
@@ -249,7 +257,7 @@ class MainActivity : Activity() {
         host.addView(profiles, params(0, 12))
         val history = card()
         history.addView(text("RECENT CHARGING SESSIONS", 10, muted(), true))
-        val sessions = ChargeTracker.sessions(this)
+        val sessions = ChargeTracker.sessions(this).filter { it.durationMs >= 60_000L && it.peakWatts > 0f }
         if (sessions.isEmpty()) history.addView(text("Completed charging sessions will appear here.", 12, muted(), false))
         sessions.take(6).forEach { session ->
             val date = java.text.SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(java.util.Date(session.startedAt))
@@ -353,13 +361,15 @@ class MainActivity : Activity() {
         }
         val heading = text(title, 10, muted(), true)
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        val indicator = text(if (expanded) "−" else "+", 20, accent(), true).apply { gravity = Gravity.CENTER }
+        val currentExpanded = settingsExpanded.getOrPut(title) { expanded }
+        val indicator = text(if (currentExpanded) "−" else "+", 20, accent(), true).apply { gravity = Gravity.CENTER }
         header.addView(indicator, LinearLayout.LayoutParams(dp(28), dp(28)))
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content(body)
-        body.visibility = if (expanded) View.VISIBLE else View.GONE
+        body.visibility = if (currentExpanded) View.VISIBLE else View.GONE
         header.setOnClickListener {
             val show = body.visibility != View.VISIBLE
+            settingsExpanded[title] = show
             body.visibility = if (show) View.VISIBLE else View.GONE
             indicator.text = if (show) "−" else "+"
         }
@@ -393,24 +403,59 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderUpdateCheckResult() {
+        if (!::updateStatus.isInitialized) return
+        updateButton.isEnabled = true
+        val error = lastUpdateError
+        val found = release
+        when {
+            error != null -> {
+                updateStatus.text = "Update check failed"
+                updateNotes.text = error
+                updateButton.text = "Try again"
+            }
+            found == null -> {
+                updateStatus.text = "You're up to date · " + BuildConfig.VERSION_NAME
+                updateNotes.text = "No newer signed release is available."
+                updateButton.text = "Check again"
+            }
+            else -> {
+                updateStatus.text = "Version " + found.versionName + " is ready"
+                updateNotes.text = android.text.format.Formatter.formatShortFileSize(this, found.sizeBytes) +
+                    " · " + cleanReleaseNotes(found.notes).take(350)
+                updateButton.text = "Download update"
+            }
+        }
+    }
+
+    private fun cleanReleaseNotes(markdown: String): String {
+        return markdown
+            .replace(Regex("\\[([^\\]]+)\\]\\((https?://[^)]+)\\)"), "$1")
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace(Regex("[*_~\\x60]"), "")
+            .replace(Regex("(?m)^\\s*[-+]\\s+"), "• ")
+            .trim()
+    }
+
     private fun checkUpdates(show: Boolean) {
         if (!::updateStatus.isInitialized) return
+        val now = System.currentTimeMillis()
+        if (updateCheckInFlight) return
+        if (!show && hasUpdateCheck && now - lastUpdateCheckAt < 5 * 60_000L) {
+            renderUpdateCheckResult()
+            return
+        }
         if (show) updateStatus.text = "Checking latest signed release…"
+        updateCheckInFlight = true
         updateButton.isEnabled = false
         UpdateManager.checkLatest(this) { found, error ->
             runOnUiThread {
-                updateButton.isEnabled = true
-                if (error != null) {
-                    release = null; updateStatus.text = "Update check failed"
-                    updateNotes.text = error; updateButton.text = "Try again"
-                } else if (found == null) {
-                    release = null; updateStatus.text = "You're up to date · " + BuildConfig.VERSION_NAME
-                    updateNotes.text = "No newer signed release is available."; updateButton.text = "Check again"
-                } else {
-                    release = found; updateStatus.text = "Version " + found.versionName + " is ready"
-                    updateNotes.text = android.text.format.Formatter.formatShortFileSize(this, found.sizeBytes) + " · " + found.notes.take(350)
-                    updateButton.text = "Download update"
-                }
+                updateCheckInFlight = false
+                hasUpdateCheck = true
+                lastUpdateCheckAt = System.currentTimeMillis()
+                lastUpdateError = error
+                release = found
+                renderUpdateCheckResult()
             }
         }
     }

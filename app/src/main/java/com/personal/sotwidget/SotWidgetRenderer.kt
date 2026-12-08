@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.SweepGradient
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import java.util.Locale
@@ -25,6 +26,7 @@ object SotWidgetRenderer {
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         ids.forEach { id ->
+            try {
             val theme = WidgetPreferences.theme(context, id)
             val accent = accentColor(WidgetPreferences.accent(context, id))
             val corner = WidgetPreferences.corner(context, id)
@@ -167,6 +169,24 @@ object SotWidgetRenderer {
                 createViews(widthDp, heightDp)
             }
             manager.updateAppWidget(id, views)
+            } catch (error: Exception) {
+                Log.e("SotWidgetRenderer", "Widget $id failed to render; applying safe fallback.", error)
+                try {
+                    val fallback = RemoteViews(context.packageName, R.layout.widget_sot_fallback)
+                    fallback.setTextViewText(R.id.widget_fallback_message, "SOT Widget · Tap to open")
+                    val open = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    val pending = PendingIntent.getActivity(
+                        context, id, open,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    fallback.setOnClickPendingIntent(R.id.widget_fallback_root, pending)
+                    manager.updateAppWidget(id, fallback)
+                } catch (fallbackError: Exception) {
+                    Log.e("SotWidgetRenderer", "Safe fallback failed for widget $id.", fallbackError)
+                }
+            }
         }
     }
     private data class Palette(val accent: Int, val primary: Int, val secondary: Int)
@@ -206,7 +226,7 @@ object SotWidgetRenderer {
         else -> Color.rgb(0, 217, 245)
     }
     private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
-        val size = 384
+        val size = 256
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val stroke = 22f
