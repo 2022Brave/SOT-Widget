@@ -6,9 +6,12 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Looper
 import android.widget.Button
 import android.widget.RemoteViews
+import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,6 +30,7 @@ class WidgetPlacementTest {
 
     @Test
     fun saveRequestsFirstUpdateForOnlyTheConfiguredWidget() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
         val providers = listOf(SotCompactWidgetProvider::class.java, SotRingWidgetProvider::class.java,
             SotCardWidgetProvider::class.java)
         for ((index, receiver) in providers.withIndex()) {
@@ -47,6 +51,11 @@ class WidgetPlacementTest {
             val update = shadowOf(app).broadcastIntents.last { it.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE }
             assertEquals(component, update.component)
             assertArrayEquals(intArrayOf(id), update.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS))
+            shadowOf(Looper.getMainLooper()).idle()
+            val rendered = shadowOf(manager).getViewFor(id)
+            assertEquals(R.id.widget_root, rendered.id)
+            assertEquals(SotCalculator.modeLabel(WidgetPreferences.SINCE_MIDNIGHT),
+                rendered.findViewById<TextView>(R.id.period_label).text.toString())
             controller.pause().stop().destroy()
         }
     }
