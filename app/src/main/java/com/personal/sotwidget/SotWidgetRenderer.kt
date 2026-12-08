@@ -84,12 +84,15 @@ object SotWidgetRenderer {
                 val wide = selectedLayout == R.layout.widget_sot_wide
                 val short = heightDp in 1..99 && !wide
                 val reduced = compact || short
-                views.setViewVisibility(R.id.widget_ring, if (reduced) View.GONE else View.VISIBLE)
+                val showBattery = WidgetPreferences.showBattery(context, id)
+                val showRing = WidgetPreferences.showRing(context, id)
+                views.setViewVisibility(R.id.widget_ring, if (reduced || !showRing) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.widget_cycle, if (reduced) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.widget_refresh, if (reduced) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_summary, if (short) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_detail, if (reduced) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_extra, if (short) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_status, if (showBattery) View.VISIBLE else View.GONE)
+                views.setViewVisibility(R.id.battery_summary, if (short || !showBattery) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.battery_detail, if (reduced || !showBattery) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.battery_extra, if (short || !showBattery) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.today_metric, if (short) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.period_metric, if (short) View.GONE else View.VISIBLE)
                 views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
@@ -142,6 +145,9 @@ object SotWidgetRenderer {
             if (kind != Kind.COMPACT) {
                 views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
                 if (kind == Kind.RING) {
+                    val showRing = WidgetPreferences.showRing(context, id)
+                    views.setViewVisibility(R.id.widget_ring, if (showRing) View.VISIBLE else View.GONE)
+                    views.setViewVisibility(R.id.widget_ring_center, if (showRing) View.VISIBLE else View.GONE)
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
                 }
