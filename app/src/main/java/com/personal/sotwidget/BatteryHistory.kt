@@ -19,6 +19,10 @@ data class BatteryHistorySample(
 object BatteryHistory {
     private const val PREFS = "sot_widget_battery_history"
     private const val KEY_SAMPLES = "samples"
+    private const val KEY_LAST_SAMPLE_TIME = "last_sample_time"
+    private const val KEY_LAST_LEVEL = "last_level"
+    private const val KEY_LAST_TEMPERATURE = "last_temperature"
+    private const val KEY_LAST_PLUGGED = "last_plugged"
     private const val SAMPLE_INTERVAL_MS = 15L * 60L * 1000L
     private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_SAMPLES = 800
@@ -29,15 +33,21 @@ object BatteryHistory {
     @Synchronized
     fun record(context: Context, snapshot: BatterySnapshot, now: Long = System.currentTimeMillis()) {
         if (snapshot.level !in 0..100) return
-        val stored = parse(prefs(context).getString(KEY_SAMPLES, "[]"))
-        val last = stored.lastOrNull()
+        val p = prefs(context)
+        val lastTime = p.getLong(KEY_LAST_SAMPLE_TIME, 0L)
+        val lastLevel = p.getInt(KEY_LAST_LEVEL, -1)
+        val lastTemperature = p.getFloat(KEY_LAST_TEMPERATURE, -1f)
+        val lastPlugged = p.getBoolean(KEY_LAST_PLUGGED, true)
         val plugged = snapshot.plugged != 0
-        val meaningfulChange = last == null ||
-            last.plugged != plugged ||
-            abs(last.level - snapshot.level) >= 1 ||
-            abs(last.temperatureC - snapshot.temperatureC) >= 1f
-        if (last != null && now - last.timestamp < SAMPLE_INTERVAL_MS && !meaningfulChange) return
+        val meaningfulChange = lastTime == 0L ||
+            lastPlugged != plugged ||
+            abs(lastLevel - snapshot.level) >= 1 ||
+            (lastTemperature >= 0f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
+        // This fast path runs on the live one-second tracker tick. Avoid parsing the
+        // stored seven-day JSON history unless a sample is actually due.
+        if (lastTime > 0L && now - lastTime < SAMPLE_INTERVAL_MS && !meaningfulChange) return
 
+        val stored = parse(p.getString(KEY_SAMPLES, "[]"))
         val sample = BatteryHistorySample(
             timestamp = now,
             level = snapshot.level,
@@ -65,7 +75,13 @@ object BatteryHistory {
                 put("source", item.source)
             })
         }
-        prefs(context).edit().putString(KEY_SAMPLES, array.toString()).apply()
+        p.edit()
+            .putString(KEY_SAMPLES, array.toString())
+            .putLong(KEY_LAST_SAMPLE_TIME, now)
+            .putInt(KEY_LAST_LEVEL, snapshot.level)
+            .putFloat(KEY_LAST_TEMPERATURE, snapshot.temperatureC)
+            .putBoolean(KEY_LAST_PLUGGED, plugged)
+            .apply()
     }
 
     fun samples(context: Context, days: Int = 7): List<BatteryHistorySample> {
