@@ -4,9 +4,20 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example 2.0.5)"
+        required: true
+        default: "2.0.5"
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: sot-widget-release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -50,14 +61,24 @@ jobs:
             exit 1
           fi
 
-      - name: Determine release version
+      - name: Determine and validate release version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION_NAME="$REQUESTED_VERSION"
           else
-            VERSION_NAME="${GITHUB_REF_NAME#release/}"
-            VERSION_NAME="${VERSION_NAME#v}"
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must use MAJOR.MINOR.PATCH (for example 2.0.5)."
+            exit 1
+          fi
+          if [ "$VERSION_NAME" = "2.0.4" ]; then
+            echo "::error::v2.0.4 is a quarantined release and must not be overwritten."
+            exit 1
           fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
@@ -69,6 +90,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION_NAME"
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           gradle assembleRelease -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE"
@@ -102,15 +124,13 @@ jobs:
           echo "apksigner: $APK_SIGNER"
           echo "Existing APK size: $(wc -c < "$OLD_APK") bytes"
           echo "Candidate APK size: $(wc -c < "$NEW_APK") bytes"
-          echo "Existing APK signature verification output:"
           "$APK_SIGNER" verify --verbose --print-certs "$OLD_APK" 2>&1 | tee "$RUNNER_TEMP/old-apksigner.txt"
-          echo "Candidate APK signature verification output:"
           "$APK_SIGNER" verify --verbose --print-certs "$NEW_APK" 2>&1 | tee "$RUNNER_TEMP/new-apksigner.txt"
           python3 - "$RUNNER_TEMP/old-apksigner.txt" "$RUNNER_TEMP/new-apksigner.txt" <<'PY'
           import pathlib, re, sys
           def fingerprint(path):
               output = pathlib.Path(path).read_text(errors="replace")
-              matches = re.findall(r"(?im)^.*certificate SHA-256 digest:\s*([0-9a-f:]+)\s*$", output)
+              matches = re.findall(r"(?im)^.*certificate SHA-256 digest:\\s*([0-9a-f:]+)\\s*$", output)
               if not matches:
                   print(f"::error::Could not extract SHA-256 certificate fingerprint from {path}.")
                   print(output)
