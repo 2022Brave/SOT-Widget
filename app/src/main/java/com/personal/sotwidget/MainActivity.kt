@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private var cachedBootSot = 0L
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
+    private val exportRequestCode = 7101
     private var previousInteractive: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -336,6 +337,14 @@ class MainActivity : Activity() {
         }
         host.addView(permissions, params(0, 10))
 
+        val data = settingsSection("DATA & PRIVACY", false) { body ->
+            body.addView(text("Take a portable copy of your screen-time and charging history. The CSV is created locally and saved only to the location you choose.", 12, muted(), false).apply {
+                setPadding(dp(4), 0, dp(4), dp(9))
+            })
+            body.addView(action("Export data as CSV") { exportData() })
+        }
+        host.addView(data, params(0, 10))
+
         val updates = settingsSection("SOFTWARE UPDATES", true) { body ->
             updateStatus = text("Checking GitHub Releases…", 15, primary(), true)
             updateNotes = text("Signed updates are verified before Android's installer opens.", 11, muted(), false)
@@ -561,6 +570,75 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
+    private fun exportData() {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(java.util.Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/csv"
+            putExtra(Intent.EXTRA_TITLE, "sot-widget-export-$stamp.csv")
+        }
+        try {
+            startActivityForResult(intent, exportRequestCode)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Unable to open file picker: " + (e.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for document-picker compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != exportRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread {
+            try {
+                val snapshot = BatteryMonitor.read(this)
+                val rows = mutableListOf<Array<String>>()
+                fun add(section: String, date: String, item: String, value: String, details: String = "") {
+                    rows.add(arrayOf(section, date, item, value, details))
+                }
+                val exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())
+                add("Export", exportedAt, "App version", BuildConfig.VERSION_NAME, "Generated on this device")
+                UsageAnalytics.weekly(this).forEach { day ->
+                    add("Screen time", day.label, "Daily total", SotCalculator.formattedTime(day.millis))
+                }
+                UsageAnalytics.topApps(this, 50).forEach { app ->
+                    add("App usage · last 7 days", "", app.name, SotCalculator.formattedTime(app.millis), app.packageName)
+                }
+                val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                ChargeTracker.sessions(this).forEach { session ->
+                    add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Peak battery-side power",
+                        String.format(Locale.US, "%.2f W", session.peakWatts),
+                        "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
+                            "; start=" + session.startLevel + "%; end=" + session.endLevel + "%")
+                }
+                ChargeTracker.chargerProfiles(this).forEach { profile ->
+                    add("Charger profile", "", profile.first, String.format(Locale.US, "%.2f W", profile.second.second),
+                        "Sessions=" + profile.second.first)
+                }
+                add("Battery", exportedAt, "Level", if (snapshot.level >= 0) snapshot.level.toString() + "%" else "Unavailable")
+                add("Battery", exportedAt, "Health state", BatteryMonitor.healthLabel(snapshot.health))
+                add("Battery", exportedAt, "Temperature", String.format(Locale.US, "%.1f °C", snapshot.temperatureC))
+                add("Battery", exportedAt, "Voltage", String.format(Locale.US, "%.3f V", snapshot.voltageV))
+                add("Battery", exportedAt, "Current", if (snapshot.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.0f mA", snapshot.currentMa))
+                add("Battery", exportedAt, "Hardware cycle count", if (snapshot.cycleCount >= 0) snapshot.cycleCount.toString() else "Not exposed")
+                add("Battery", exportedAt, "Estimated equivalent cycles", String.format(Locale.US, "%.2f", ChargeTracker.estimatedEquivalentCycles(this)))
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                    writer.appendLine("Section,Date,Metric,Value,Details")
+                    rows.forEach { row -> writer.appendLine(row.joinToString(",") { csvEscape(it) }) }
+                } ?: throw IllegalStateException("Could not open the selected file")
+                runOnUiThread {
+                    Toast.makeText(this, "SOT Widget data exported successfully", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Export failed: " + (e.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun csvEscape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
 
     private fun refreshValues() {
         if (!::host.isInitialized) return
