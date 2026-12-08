@@ -29,6 +29,9 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Test widget placement
+        run: gradle testDebugUnitTest
+
       - name: Build debug APK
         run: gradle assembleDebug
 
