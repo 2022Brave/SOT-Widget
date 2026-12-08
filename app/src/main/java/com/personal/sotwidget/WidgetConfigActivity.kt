@@ -162,7 +162,8 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setAccent(this@WidgetConfigActivity, widgetId, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
                 WidgetPreferences.setCorner(this@WidgetConfigActivity, widgetId, selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
-                WidgetUpdater.refresh(this@WidgetConfigActivity)
+                // Android invokes the widget provider's initial onUpdate after RESULT_OK.
+                // Do not run the full renderer before returning control to the launcher.
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
                 finish()
             }
