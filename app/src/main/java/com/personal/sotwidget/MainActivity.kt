@@ -170,13 +170,18 @@ class MainActivity : Activity() {
         listOf("Overview", "Apps", "Charging", "Battery", "Settings").forEachIndexed { i, title ->
             val t = text(title, 11, muted(), true).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(2), dp(10), dp(2), dp(10))
-                maxLines = 2
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+                compoundDrawablePadding = dp(5)
+                val icon = getDrawable(listOf(R.drawable.ic_nav_overview, R.drawable.ic_nav_apps,
+                    R.drawable.ic_nav_charge, R.drawable.ic_nav_battery, R.drawable.ic_nav_settings)[i])?.mutate()
+                icon?.setBounds(0, 0, dp(21), dp(21))
+                setCompoundDrawables(null, icon, null, null)
+                maxLines = 1
                 isFocusable = true
                 setOnClickListener { if (tab != i) { tab = i; showTab() } }
                 tag = "tab_" + i
             }
-            navigation.addView(t, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(2) })
+            navigation.addView(t, LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginEnd = dp(2) })
         }
         val scroll = ScrollView(this).apply { clipToPadding = false }
         host = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(30)) }
@@ -203,9 +208,11 @@ class MainActivity : Activity() {
             isAppearanceLightStatusBars = isLight()
             isAppearanceLightNavigationBars = isLight()
         }
-        host.animate().cancel()
-        host.alpha = 1f
-        host.translationY = 0f
+        val previousTab = renderedTab
+        MotionPolicy.reset(host)
+        headline.animate().cancel()
+        headline.alpha = 1f
+        headline.translationX = 0f
         handler.removeCallbacks(downloadPoll)
         pageGeneration++
         analyticsJob?.cancel(true)
@@ -215,7 +222,11 @@ class MainActivity : Activity() {
         for (i in 0 until tabs.childCount) {
             val item = tabs.getChildAt(i) as TextView
             val active = i == tab
-            item.setTextColor(if (active) Color.BLACK else if (isLight()) Color.DKGRAY else Color.LTGRAY)
+            val tint = if (active) Color.BLACK else muted()
+            item.setTextColor(tint)
+            item.compoundDrawables.forEach { it?.setTint(tint) }
+            MotionPolicy.reset(item)
+            if (active && previousTab >= 0 && previousTab != tab) MotionPolicy.pop(item)
             item.isSelected = active
             item.contentDescription = item.text.toString() + if (active) ", selected" else ""
             item.background = ripple(if (active) accent() else panel(), 17, if (active) accent() else panel())
@@ -230,13 +241,11 @@ class MainActivity : Activity() {
         refreshValues()
         if (renderedTab != tab) {
             (host.parent as? ScrollView)?.scrollTo(0, 0)
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                host.alpha = 0f
-                host.translationY = dp(8).toFloat()
-                host.animate().alpha(1f).translationY(0f).setDuration(200L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-            }
+            MotionPolicy.enter(headline, if (previousTab >= 0 && tab < previousTab) -8f else 8f, 0L, horizontal = true)
+            MotionPolicy.revealChildren(host)
             renderedTab = tab
+        } else {
+            MotionPolicy.revealChildren(host, 5)
         }
     }
 
@@ -388,7 +397,9 @@ class MainActivity : Activity() {
                 if (isDestroyed || isFinishing || generation != pageGeneration || tab != 1) return@runOnUiThread
                 host.removeView(loading)
                 result.fold(onSuccess = { (current, previous, categories) ->
+                    val firstNewCard = host.childCount
                     renderAppsAnalytics(current, previous, categories, range)
+                    MotionPolicy.revealChildren(host, 4, firstNewCard)
                     val selected = requestedAppPackage
                     requestedAppPackage = null
                     if (selected != null && screenResumed) current.apps.firstOrNull { it.packageName == selected }?.let { showAppUsageDetails(it) }
@@ -716,6 +727,11 @@ class MainActivity : Activity() {
         host.addView(appearance, params(0, 10))
 
         val displaySettings = settingsSection("DISPLAY & MOTION", false) { body ->
+            val motion = MotionPolicy.prefersMotion(this)
+            settingChoice(body, "Fluid animations", motion) { MotionPolicy.setPrefersMotion(this, true); showTab() }
+            settingChoice(body, "Reduced motion", !motion) { MotionPolicy.setPrefersMotion(this, false); showTab() }
+            body.addView(text("Motion also respects Android's system animation setting.", 11, muted(), false), params(5, 8))
+            separator(body)
             val highest = DisplayRefreshPolicy.prefersHighest(this)
             settingChoice(body, "Highest available refresh rate", highest) {
                 DisplayRefreshPolicy.setPrefersHighest(this, true)
@@ -1126,21 +1142,21 @@ class MainActivity : Activity() {
         put("sot_goal", if (allowed) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
         host.findViewWithTag<ProgressBar>("sot_goal_progress")?.apply {
             val next = goalPercent.toInt()
-            if (progress != next) setProgress(next, android.animation.ValueAnimator.areAnimatorsEnabled())
+            if (progress != next) setProgress(next, MotionPolicy.enabled(this@MainActivity))
             contentDescription = if (allowed) "Daily screen-time goal: ${next} percent" else "Daily screen-time goal: usage access needed"
         }
-        put("overview_power", chargePower(b)); put("overview_voltage", String.format(Locale.US, "%.2f V", b.voltageV))
+        put("overview_power", chargePower(b)); put("overview_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
         put("overview_level", if (b.level >= 0) b.level.toString() + "%" else "—")
         put("charge_power", chargePower(b)); put("charge_voltage", String.format(Locale.US, "%.2f V", b.voltageV))
-        put("charge_current", if (b.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.0f mA", b.currentMa))
+        put("charge_current", if (!b.hasCurrent) "Unavailable" else String.format(Locale.US, "%.0f mA", b.currentMa))
         put("charge_source", b.source)
         val start = ChargeTracker.sessionStart(this)
         put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
-        put("peak_ever", String.format(Locale.US, "%.1f W", ChargeTracker.peakEver(this)))
-        put("peak_session", String.format(Locale.US, "%.1f W", ChargeTracker.currentSessionPeak(this)))
+        put("peak_ever", ChargeTracker.peakEver(this).takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
+        put("peak_session", ChargeTracker.currentSessionPeak(this).takeIf { start > 0L && it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
         put("battery_level", if (b.level >= 0) b.level.toString() + "%" else "—")
         put("battery_health", BatteryMonitor.healthLabel(b.health))
-        put("battery_temp", String.format(Locale.US, "%.1f °C", b.temperatureC))
+        put("battery_temp", if (b.hasTemperature) String.format(Locale.US, "%.1f °C", b.temperatureC) else "Unavailable")
         put("battery_cycles", if (b.cycleCount >= 0) b.cycleCount.toString() else "Not exposed")
         put("battery_cycles_est", String.format(Locale.US, "%.2f", ChargeTracker.estimatedEquivalentCycles(this)) + " cycles")
         put("battery_counter", if (b.chargeCounterUah > 0) String.format(Locale.US, "%.0f mAh", b.chargeCounterUah / 1000f) else "Not exposed")
@@ -1246,11 +1262,18 @@ class MainActivity : Activity() {
     }
 
     private fun put(tag: String, value: String) {
-        host.findViewWithTag<TextView>(tag)?.let { if (it.text.toString() != value) it.text = value }
+        host.findViewWithTag<TextView>(tag)?.let { view ->
+            val old = view.text.toString()
+            if (old == value) return@let
+            view.text = value
+            // Do not animate the one-second timer or imply intermediate sensor readings.
+            if (tag in setOf("overview_level", "battery_level", "overview_power", "charge_power", "peak_session", "peak_ever", "sot_goal")
+                && old != "—" && !old.isBlank()) MotionPolicy.metricChange(view)
+        }
     }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
-        val v = text(value, size, color, true); if (tag != null) v.tag = tag
+        val v = text(value, size, color, true).apply { fontFeatureSettings = "tnum" }; if (tag != null) v.tag = tag
         column.addView(v); column.addView(text(caption, 11, muted(), false)); parent.addView(column)
     }
     private fun card() = LinearLayout(this).apply {
@@ -1298,7 +1321,7 @@ class MainActivity : Activity() {
     private fun primary() = themeColors().primary
     private fun muted() = themeColors().secondary
     private fun accent() = SotTheme.accent(WidgetPreferences.accent(this))
-    private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
+    private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.status != android.os.BatteryManager.BATTERY_STATUS_CHARGING) "Not charging" else if (!b.hasPower) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
     private fun duration(ms: Long): String {
         val s = (ms / 1000L).coerceAtLeast(0L)
         return String.format(Locale.US, "%02d:%02d:%02d", s / 3600L, (s / 60L) % 60L, s % 60L)

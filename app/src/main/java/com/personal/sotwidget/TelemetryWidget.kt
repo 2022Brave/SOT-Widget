@@ -72,7 +72,7 @@ object TelemetryWidget {
         }
         fun number(value: Float, format: String) = String.format(Locale.US, format, value)
         val isCharging = battery.status == BatteryManager.BATTERY_STATUS_CHARGING
-        val powerAvailable = battery.currentUa != -1 && battery.voltageMv > 0
+        val powerAvailable = battery.hasPower
         val level = if (battery.level in 0..100) "${battery.level}%" else "—"
         val charging = kind == Kind.CHARGING
         views.setImageViewResource(R.id.telemetry_background, SotTheme.widgetBackground(theme, WidgetPreferences.corner(context, id)))
@@ -88,13 +88,13 @@ object TelemetryWidget {
             else -> "On battery"
         }, colors.secondary)
         text(R.id.telemetry_secondary, if (charging) "$level · Battery-side power" else
-            if (battery.temperatureC > 0f) number(battery.temperatureC, "%.1f°C") + " · " + BatteryMonitor.healthLabel(battery.health) else BatteryMonitor.healthLabel(battery.health), accent)
+            if (battery.hasTemperature) number(battery.temperatureC, "%.1f°C") + " · " + BatteryMonitor.healthLabel(battery.health) else BatteryMonitor.healthLabel(battery.health), accent)
         views.setImageViewBitmap(R.id.telemetry_gauge, gauge(battery.level, accent, colors.border))
         if (large) {
             text(R.id.telemetry_details, if (charging)
                 "Session peak  " + if (ChargeTracker.isChargingSessionActive(context) && ChargeTracker.currentSessionPeak(context) > 0f)
                     number(ChargeTracker.currentSessionPeak(context), "%.1f W") else "—"
-                else "Voltage  " + if (battery.voltageMv > 0) number(battery.voltageV, "%.2f V") else "—", colors.secondary)
+                else "Voltage  " + if (battery.hasVoltage) number(battery.voltageV, "%.2f V") else "—", colors.secondary)
             text(R.id.telemetry_history_title, if (charging) "RECENT CHARGES" else "BATTERY · LAST 24 HOURS", colors.secondary)
             val samples = history.filter { it.level in 0..100 }
             views.setViewVisibility(R.id.telemetry_chart, if (!charging && samples.size >= 2) View.VISIBLE else View.GONE)

@@ -12,6 +12,10 @@ import java.util.Locale
 
 /** Distribution of recorded foreground app time, not a fraction of device screen time. */
 class UsageDistributionView(context: Context, apps: List<AppSot>, colors: SotTheme.Colors, accent: Int) : LinearLayout(context) {
+    private var reveal = 1f
+    private var animator: android.animation.ValueAnimator? = null
+    private var entered = false
+    private lateinit var ringView: View
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -31,7 +35,8 @@ class UsageDistributionView(context: Context, apps: List<AppSot>, colors: SotThe
                 slices.forEachIndexed { i, item ->
                     val sweep = item.second.toDouble().div(total).times(360).toFloat()
                     paint.color = palette[i]
-                    canvas.drawArc(box, start, sweep, false, paint)
+                    val visible = minOf(sweep, (360f * reveal - (start + 90f)).coerceAtLeast(0f))
+                    if (visible > 0f) canvas.drawArc(box, start, visible, false, paint)
                     start += sweep
                 }
                 paint.style = Paint.Style.FILL; paint.color = colors.primary
@@ -40,6 +45,7 @@ class UsageDistributionView(context: Context, apps: List<AppSot>, colors: SotThe
                 canvas.drawText("Usage", width / 2f, height / 2f - (paint.ascent() + paint.descent()) / 2, paint)
             }
         }
+        ringView = chart
         chart.contentDescription = "Foreground app time distribution. Shares are listed beside the chart."
         val size = (104 * resources.displayMetrics.density).toInt()
         addView(chart, LayoutParams(size, size))
@@ -55,5 +61,20 @@ class UsageDistributionView(context: Context, apps: List<AppSot>, colors: SotThe
             })
         }
         addView(legend, LayoutParams(0, -2, 1f))
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (entered) return
+        entered = true
+        if (!MotionPolicy.enabled(context)) return
+        animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 600L; interpolator = MotionPolicy.easing
+            addUpdateListener { reveal = it.animatedValue as Float; ringView.invalidate() }
+            start()
+        }
+    }
+    override fun onDetachedFromWindow() {
+        animator?.cancel(); animator = null; reveal = 1f
+        super.onDetachedFromWindow()
     }
 }

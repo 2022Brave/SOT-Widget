@@ -113,13 +113,13 @@ class InteractiveTrendView(
         super.onAttachedToWindow()
         if (entered) return
         entered = true
-        if (!ValueAnimator.areAnimatorsEnabled()) return
+        if (!MotionPolicy.enabled(context)) return
         fills.forEachIndexed { index, bar ->
             if (bar.visibility != View.VISIBLE) return@forEachIndexed
             bar.pivotY = bar.layoutParams.height.toFloat()
             bar.scaleY = 0f
-            bar.animate().scaleY(1f).setStartDelay(minOf(index, 8) * 30L).setDuration(320L)
-                .setInterpolator(DecelerateInterpolator()).start()
+            bar.animate().scaleY(1f).setStartDelay(minOf(index, 8) * 30L).setDuration(420L)
+                .setInterpolator(MotionPolicy.easing).start()
         }
     }
 
