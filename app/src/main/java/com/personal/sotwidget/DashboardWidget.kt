@@ -15,7 +15,7 @@ import java.util.Locale
 object DashboardWidget {
     enum class Tier { SMALL, STANDARD, EXPANDED }
     internal fun tier(width: Int, height: Int): Tier = when {
-        width >= 250 && height >= 250 -> Tier.EXPANDED
+        width >= 250 && height >= 290 -> Tier.EXPANDED
         width >= 230 && height >= 158 -> Tier.STANDARD
         else -> Tier.SMALL
     }

@@ -15,7 +15,7 @@ class DashboardWidgetTest {
     @Test fun sizeBucketsRevealAdditionalContent() {
         assertEquals(DashboardWidget.Tier.SMALL, DashboardWidget.tier(260, 100))
         assertEquals(DashboardWidget.Tier.STANDARD, DashboardWidget.tier(300, 180))
-        assertEquals(DashboardWidget.Tier.EXPANDED, DashboardWidget.tier(300, 270))
+        assertEquals(DashboardWidget.Tier.EXPANDED, DashboardWidget.tier(300, 310))
         assertEquals(DashboardWidget.Tier.SMALL, DashboardWidget.tier(180, 270))
     }
 

@@ -60,7 +60,7 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val manager = AppWidgetManager.getInstance(context)
                 val component = manager.getAppWidgetInfo(id)?.provider
-                if (id != AppWidgetManager.INVALID_APPWIDGET_ID && component?.packageName == context.packageName &&
+                if (id != AppWidgetManager.INVALID_APPWIDGET_ID && component != null && component.packageName == context.packageName &&
                     component.className == javaClass.name) {
                     if (intent.action == ACTION_SET_MODE) {
                         val mode = intent.getIntExtra(EXTRA_MODE, -1)
