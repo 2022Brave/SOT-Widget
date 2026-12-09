@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private var tab = 0
     private var glassPeriod = WidgetPreferences.SINCE_MIDNIGHT
     private var glassExpanded = false
+    private val chargeEvents = ChargingEvents()
+    private var chargeSounds: ChargingSounds? = null
     private var requestedAppPackage: String? = null
     private var usageRange = AnalyticsRange.recent(7)
     private var batteryRange = AnalyticsRange.recent(7)
@@ -115,6 +117,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         screenResumed = true
+        chargeEvents.reset(BatteryMonitor.read(this))
+        if (ChargingExperience.soundEnabled(this)) chargeSounds = ChargingSounds(this)
         DisplayRefreshPolicy.apply(this)
         previousInteractive = null
         sotReconciledAt = 0L
@@ -133,6 +137,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        chargeSounds?.close(); chargeSounds = null
+        if (::host.isInitialized) {
+            host.findViewWithTag<ChargingVisual>("charge_visual")?.setForeground(false)
+            host.findViewWithTag<ChargingVisual>("charge_style_preview")?.setForeground(false)
+        }
         if (::host.isInitialized) host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.finishMotion()
         DisplayRefreshPolicy.clear(this)
         handler.removeCallbacks(downloadPoll)
@@ -566,7 +575,30 @@ class MainActivity : Activity() {
         val s = BatteryMonitor.read(this)
         val live = card()
         live.addView(text("LIVE CHARGING SESSION", 10, muted(), true))
-        metric(live, "—", "Battery-side charging power", 34, accent(), "charge_power")
+        val visual = ChargingVisual(this, themeColors(), readableAccent()).apply {
+            tag = "charge_visual"
+            setStyle(ChargingExperience.style(this@MainActivity))
+            setReading(ChargingReading.from(s))
+            setForeground(screenResumed)
+        }
+        live.addView(visual, LinearLayout.LayoutParams(-1, dp(244)))
+        val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun refreshStyleChoices() {
+            styles.removeAllViews()
+            filterStrip(styles, ChargingStyle.values().map { it.label }, ChargingExperience.style(this).label) { label ->
+                val selected = ChargingStyle.values().first { it.label == label }
+                ChargingExperience.setStyle(this, selected)
+                visual.setStyle(selected)
+                refreshStyleChoices()
+                visual.pulse()
+                if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
+                WidgetUpdater.refresh(this)
+            }
+        }
+        refreshStyleChoices()
+        live.addView(styles)
+        live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
+        metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
         metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
         metric(live, "—", "Battery current", 18, primary(), "charge_current")
         metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
@@ -797,6 +829,37 @@ class MainActivity : Activity() {
             body.addView(text("Android and the phone manufacturer control the final refresh rate. Battery saver, thermal limits and per-app display settings may override requests. Animations follow the system motion preference.", 11, muted(), false))
         }
         host.addView(displaySettings, params(0, 10))
+
+        val chargingExperience = settingsSection("CHARGING EXPERIENCE", false) { body ->
+            body.addView(text("STYLE PREVIEW · SAMPLE DATA", 10, muted(), true))
+            val preview = ChargingVisual(this, themeColors(), readableAccent()).apply {
+                tag = "charge_style_preview"
+                setStyle(ChargingExperience.style(this@MainActivity))
+                setReading(ChargingReading(64, ChargingState.CHARGING, 28.4f, "Sample preview"))
+                setForeground(screenResumed)
+            }
+            body.addView(preview, LinearLayout.LayoutParams(-1, dp(210)))
+            ChargingStyle.values().forEach { style ->
+                settingChoice(body, style.label, ChargingExperience.style(this) == style) {
+                    ChargingExperience.setStyle(this, style)
+                    WidgetUpdater.refresh(this)
+                    showTab()
+                }
+            }
+            separator(body)
+            val sound = ChargingExperience.soundEnabled(this)
+            settingChoice(body, "Charging sounds", sound) {
+                ChargingExperience.setSoundEnabled(this, !sound)
+                chargeSounds?.close()
+                chargeSounds = if (!sound && screenResumed) ChargingSounds(this) else null
+                showTab()
+            }
+            if (sound) body.addView(action("Preview charging sound") {
+                if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
+            }, params(6, 0))
+            body.addView(text("Optional short chimes for connecting, starting and completing a charge while the app is visible. Silent mode, Do Not Disturb and battery saver are respected.", 11, muted(), false), params(8, 0))
+        }
+        host.addView(chargingExperience, params(0, 10))
 
         val permissions = settingsSection("PERMISSIONS & ACCESS", false) { body ->
             body.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
@@ -1158,6 +1221,15 @@ class MainActivity : Activity() {
 
     private fun refreshValues(b: BatterySnapshot = BatteryMonitor.read(this)) {
         if (!::host.isInitialized) return
+        if (screenResumed) {
+            val event = chargeEvents.update(b)
+            if (event != null) chargeSounds?.play(event)
+        }
+        host.findViewWithTag<ChargingVisual>("charge_visual")?.apply {
+            setReading(ChargingReading.from(b))
+            setForeground(screenResumed)
+        }
+        host.findViewWithTag<ChargingVisual>("charge_style_preview")?.setForeground(screenResumed)
         status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)

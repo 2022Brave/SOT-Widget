@@ -1,0 +1,163 @@
+package com.personal.sotwidget
+
+import android.content.Context
+import android.graphics.*
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.View
+import kotlin.math.*
+
+/** Shared renderer: live foreground view and a single static launcher bitmap. */
+internal class ChargeArtwork(private val colors: SotTheme.Colors, private val accent: Int) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val rect = RectF()
+    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private fun stroke(color: Int, width: Float) {
+        p.shader = null; p.color = color; p.style = Paint.Style.STROKE; p.strokeWidth = width; p.strokeCap = Paint.Cap.ROUND
+    }
+    private fun fill(color: Int) { p.shader = null; p.color = color; p.style = Paint.Style.FILL }
+    private fun alpha(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
+    private fun label(c: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, maxWidth: Float = 168f) {
+        fill(color); p.typeface = medium; p.textSize = size; p.textAlign = Paint.Align.CENTER
+        val measured = p.measureText(text)
+        if (measured > maxWidth) p.textSize *= maxWidth / measured
+        c.drawText(text, x, y, p)
+    }
+    private fun bolt(c: Canvas, x: Float, y: Float, size: Float, color: Int) {
+        fill(color); path.reset()
+        path.moveTo(x + size*.12f, y-size*.5f); path.lineTo(x-size*.34f, y+size*.06f)
+        path.lineTo(x-size*.03f, y+size*.06f); path.lineTo(x-size*.12f, y+size*.5f)
+        path.lineTo(x+size*.37f, y-size*.13f); path.lineTo(x+size*.06f, y-size*.13f); path.close()
+        c.drawPath(path,p)
+    }
+    fun draw(c: Canvas, width: Float, height: Float, style: ChargingStyle, reading: ChargingReading, phase: Float, energy: Float) {
+        if (width <= 0 || height <= 0) return
+        val scale = min(width, height) / 220f
+        c.save(); c.translate((width-220*scale)/2,(height-220*scale)/2); c.scale(scale,scale)
+        val progress = if (reading.level in 0..100) reading.level / 100f else 0f
+        val active = reading.state == ChargingState.CHARGING
+        val full = reading.state == ChargingState.FULL
+        val hue = if (full) 0xFF34D399.toInt() else accent
+        val amount = if (active) energy else 0f
+        when (style) {
+            ChargingStyle.WIDGET_PULSE -> {
+                // A restrained, softly illuminated widget-like card with a real level arc.
+                fill(colors.panel); rect.set(18f,18f,202f,202f)
+                p.shader = LinearGradient(18f,18f,202f,202f,intArrayOf(colors.panel,alpha(hue,.14f),colors.panel),null,Shader.TileMode.CLAMP)
+                c.drawRoundRect(rect,42f,42f,p); p.shader=null
+                stroke(colors.border,1.2f); c.drawRoundRect(rect,42f,42f,p)
+                fill(Color.TRANSPARENT)
+                p.shader=RadialGradient(110f,115f,83f,intArrayOf(alpha(hue,.14f+amount*.15f),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
+                c.drawCircle(110f,110f,84f,p)
+                stroke(colors.border,9f); rect.set(38f,38f,182f,182f); c.drawArc(rect,0f,360f,false,p)
+                if (progress>0f) {
+                    stroke(hue,9f)
+                    p.shader=SweepGradient(110f,110f,intArrayOf(hue,0xFF81A8FA.toInt(),0xFFA78BFA.toInt(),hue),null)
+                    c.drawArc(rect,-90f,360f*progress,false,p)
+                }
+                if (active) {
+                    stroke(alpha(hue,.35f+amount*.35f),2.8f); rect.set(27f,27f,193f,193f)
+                    c.drawArc(rect,phase*360f-90f,38f,false,p)
+                }
+                bolt(c,110f,73f,21f,hue)
+                label(c,reading.levelText,110f,116f,39f,colors.primary,133f)
+                label(c,reading.powerText,110f,139f,13f,colors.primary,129f)
+            }
+            ChargingStyle.SUPERCAR_HMI -> {
+                // Segmented automotive instrument cluster. Segments measure battery level only.
+                val performance = if (full) hue else 0xFFB7F34C.toInt()
+                fill(colors.panel); rect.set(12f,17f,208f,203f); c.drawRoundRect(rect,22f,22f,p)
+                rect.set(26f,26f,194f,194f)
+                for (i in 0 until 30) {
+                    val filled = progress*30f-i
+                    stroke(colors.border,8f); c.drawArc(rect,135f+i*9f,6.4f,false,p)
+                    if (filled>0f) { stroke(performance,8f); c.drawArc(rect,135f+i*9f,6.4f*filled.coerceAtMost(1f),false,p) }
+                }
+                if (active) {
+                    rect.set(17f,17f,203f,203f)
+                    stroke(alpha(performance,.3f+amount*.6f),2f)
+                    c.drawArc(rect,135f+phase*245f,24f,false,p)
+                }
+                bolt(c,110f,65f,22f,performance)
+                label(c,reading.levelText,110f,113f,39f,colors.primary)
+                label(c,reading.powerText,110f,137f,14f,colors.primary,144f)
+                label(c,"ENERGY",110f,169f,10f,colors.secondary)
+            }
+            ChargingStyle.LIQUID_ENERGY -> {
+                rect.set(61f,20f,159f,198f)
+                fill(colors.panel); c.drawRoundRect(rect,28f,28f,p)
+                val clip=Path().apply { addRoundRect(rect,28f,28f,Path.Direction.CW) }
+                c.save(); c.clipPath(clip)
+                val surface=198f-178f*progress
+                if(progress>0f) {
+                    path.reset(); path.moveTo(61f,198f)
+                    val amp=if(active && progress<1f) 2.5f+energy*2f else 0f
+                    for(i in 0..48) {
+                        val x=61f+i*98f/48
+                        val y=surface+sin(i/48f*2f*PI+phase*2*PI).toFloat()*amp
+                        path.lineTo(x,y)
+                    }
+                    path.lineTo(159f,198f); path.close()
+                    fill(hue); p.shader=LinearGradient(61f,20f,159f,198f,intArrayOf(alpha(hue,.72f),alpha(hue,.28f)),null,Shader.TileMode.CLAMP)
+                    c.drawPath(path,p)
+                    if(active && progress>.07f) for(i in 0..4) {
+                        val frac=(phase+i*.19f)%1f
+                        fill(alpha(Color.WHITE,sin(frac*PI).toFloat()*.35f))
+                        c.drawCircle(72f+i*18f,198f-frac*(198f-surface),2f+i%2,p)
+                    }
+                }
+                c.restore()
+                stroke(alpha(hue,.8f),2f); c.drawRoundRect(rect,28f,28f,p)
+                fill(colors.secondary); c.drawRoundRect(92f,10f,128f,17f,3.5f,3.5f,p)
+                // Dark backing keeps the real reading legible on the fill.
+                fill(colors.panel); c.drawRoundRect(68f,77f,152f,137f,13f,13f,p)
+                label(c,reading.levelText,110f,106f,29f,colors.primary,80f)
+                label(c,reading.powerText,110f,125f,11f,colors.primary,78f)
+            }
+        }
+        c.restore()
+    }
+}
+class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : View(context) {
+    private val artwork=ChargeArtwork(colors,accent)
+    private val power=context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private var style=ChargingStyle.WIDGET_PULSE
+    private var reading=ChargingReading(-1,ChargingState.UNPLUGGED,null,"")
+    private var foreground=false
+    private var started=0L
+    private var pulseUntil=0L
+    private val visibleRect=Rect()
+    init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES }
+    fun setStyle(value: ChargingStyle) { style=value; updateDescription(); invalidate() }
+    fun setReading(value: ChargingReading) {
+        if (reading==value) return
+        val old=reading.state
+        reading=value
+        if(old!=value.state) pulse()
+        updateDescription(); invalidate()
+    }
+    private fun updateDescription() { contentDescription="${style.label}. Battery ${reading.levelText}. ${reading.stateText}. ${reading.powerText}" }
+    fun setForeground(value: Boolean) {
+        if(foreground==value) return
+        foreground=value
+        if(value) { started=SystemClock.elapsedRealtime(); invalidate() }
+        else { pulseUntil=0L; invalidate() }
+    }
+    fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val now=SystemClock.elapsedRealtime()
+        val animate=foreground && isShown && windowVisibility==VISIBLE && hasWindowFocus() &&
+            getGlobalVisibleRect(visibleRect) && !power.isPowerSaveMode && MotionPolicy.enabled(context) &&
+            (reading.state==ChargingState.CHARGING || now<pulseUntil)
+        val phase=if(animate) ((now-started).coerceAtLeast(0L)%2400L)/2400f else 0f
+        // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
+        val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
+        artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
+        if(animate) postInvalidateDelayed(33L)
+    }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); invalidate() }
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if(isVisible) invalidate() }
+    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; super.onDetachedFromWindow() }
+}
