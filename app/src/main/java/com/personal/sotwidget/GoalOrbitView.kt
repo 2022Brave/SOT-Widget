@@ -13,7 +13,7 @@ class GoalOrbitView(context: Context, private val colors: SotTheme.Colors, priva
     private var shown = 0f
     private var animator: ValueAnimator? = null
     fun setGoal(value: Float?) {
-        val next = value?.coerceIn(0f, 1f)
+        val next = value?.coerceIn(0f, 1f)?.let { kotlin.math.round(it * 100f) / 100f }
         if (next == goal) return
         goal = next
         animator?.cancel()
