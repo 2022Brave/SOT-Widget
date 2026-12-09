@@ -64,14 +64,14 @@ object UpdateManager {
                 var apk: JSONObject? = null
                 for (index in 0 until assets.length()) {
                     val candidate = assets.optJSONObject(index) ?: continue
-                    if (candidate.optString("name").endsWith(".apk", ignoreCase = true)) {
+                    if (candidate.optString("name") == "app-release.apk") {
                         apk = candidate
                         break
                     }
                 }
                 val asset = apk ?: throw IllegalStateException("The latest release does not contain an APK.")
                 val digest = asset.optString("digest")
-                if (!digest.startsWith("sha256:", ignoreCase = true)) {
+                if (!Regex("^sha256:[0-9a-f]{64}$", RegexOption.IGNORE_CASE).matches(digest)) {
                     throw IllegalStateException("The release APK has no SHA-256 digest. Installation is blocked for safety.")
                 }
                 val result = AppRelease(
@@ -123,6 +123,9 @@ object UpdateManager {
     fun savedTargetVersionCode(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_TARGET_VERSION_CODE, 0)
 
+    internal fun isActiveDownload(status: Int?): Boolean = status == DownloadManager.STATUS_PENDING ||
+        status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED
+
     fun downloadState(context: Context, id: Long): UpdateDownloadState? {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val cursor = manager.query(DownloadManager.Query().setFilterById(id)) ?: return null
@@ -137,6 +140,7 @@ object UpdateManager {
     }
 
     fun verifyDownloadedApk(context: Context, id: Long): Boolean {
+        if (id != savedDownloadId(context)) return false
         val expected = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SHA256, null) ?: return false
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -166,6 +170,7 @@ object UpdateManager {
         val fileName = prefs.getString(KEY_DOWNLOAD_FILE_NAME, null)
             ?: return "The downloaded APK file name is missing."
         val expectedVersion = prefs.getInt(KEY_TARGET_VERSION_CODE, 0)
+        if (expectedVersion <= BuildConfig.VERSION_CODE) return "The downloaded APK is not newer than the installed version."
         val apkFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
         if (!apkFile.isFile || apkFile.length() <= 0L) return "The downloaded APK file cannot be found."
 
@@ -194,7 +199,7 @@ object UpdateManager {
                 MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
                     .joinToString("") { "%02x".format(it) }
             }.toSet()
-            if (archiveDigests != installedDigests) {
+            if (archiveDigests.isEmpty() || installedDigests.isEmpty() || archiveDigests != installedDigests) {
                 return "The APK signing identity does not match the installed app. Installation was blocked."
             }
             null
@@ -204,6 +209,7 @@ object UpdateManager {
     }
 
     fun launchInstaller(context: Context, id: Long) {
+        require(id == savedDownloadId(context)) { "The selected update is no longer current." }
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val apkUri = manager.getUriForDownloadedFile(id)
             ?: throw IllegalStateException("The downloaded APK is no longer available.")
@@ -216,6 +222,11 @@ object UpdateManager {
     }
 
     fun clearDownload(context: Context) {
+        val id = savedDownloadId(context)
+        if (id > 0L) {
+            try { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id) }
+            catch (_: Exception) { /* A missing download is already cleared. */ }
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_DOWNLOAD_ID)
             .remove(KEY_SHA256)

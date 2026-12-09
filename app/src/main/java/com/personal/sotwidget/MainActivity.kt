@@ -40,6 +40,8 @@ class MainActivity : Activity() {
     private var lastUpdateError: String? = null
     private var release: AppRelease? = null
     private var downloadId = -1L
+    private var verifyingUpdate = false
+    private var screenResumed = false
     private var sotReconciledAt = 0L
     private var cachedTodaySot = 0L
     private var cachedChargeSot = 0L
@@ -83,6 +85,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        screenResumed = true
         previousInteractive = null
         sotReconciledAt = 0L
         ChargeTracker.syncChargingState(this)
@@ -98,6 +101,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        screenResumed = false
+        handler.removeCallbacks(downloadPoll)
         handler.removeCallbacks(tick)
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
         super.onPause()
@@ -160,6 +165,7 @@ class MainActivity : Activity() {
         host.animate().cancel()
         host.alpha = 1f
         host.translationY = 0f
+        handler.removeCallbacks(downloadPoll)
         host.removeAllViews()
         navigation.background = shape(panel(), 23, border())
         val tabs = navigation
@@ -577,17 +583,26 @@ class MainActivity : Activity() {
     }
 
     private fun updateButtonPressed() {
+        if (verifyingUpdate || updateCheckInFlight) return
         val id = UpdateManager.savedDownloadId(this)
         val state = if (id > 0L) UpdateManager.downloadState(this, id) else null
         when {
             state?.status == DownloadManager.STATUS_SUCCESSFUL -> installUpdate(id)
-            release != null -> downloadUpdate()
-            else -> checkUpdates(true)
+            UpdateManager.isActiveDownload(state?.status) -> restoreUpdateState()
+            else -> {
+                if (id > 0L) UpdateManager.clearDownload(this)
+                if (release != null) downloadUpdate() else checkUpdates(true)
+            }
         }
     }
 
     private fun renderUpdateCheckResult() {
-        if (!::updateStatus.isInitialized) return
+        if (!::updateStatus.isInitialized || tab != 4 || verifyingUpdate) return
+        if (UpdateManager.savedDownloadId(this) > 0L) {
+            restoreUpdateState()
+            return
+        }
+        updateProgress.visibility = View.GONE
         updateButton.isEnabled = true
         val error = lastUpdateError
         val found = release
@@ -650,97 +665,124 @@ class MainActivity : Activity() {
             updateStatus.text = "Downloading " + found.versionName
             updateButton.text = "Downloading…"; updateButton.isEnabled = false
             updateProgress.visibility = View.VISIBLE
-            handler.post(downloadPoll)
+            scheduleDownloadPoll()
         } catch (e: Exception) {
             updateStatus.text = "Download could not start"; updateNotes.text = e.message ?: "Try again."
             updateButton.text = "Try again"; updateButton.isEnabled = true
         }
     }
 
+    private fun scheduleDownloadPoll() {
+        handler.removeCallbacks(downloadPoll)
+        if (screenResumed && tab == 4 && !verifyingUpdate) handler.post(downloadPoll)
+    }
+
     private val downloadPoll = object : Runnable {
         override fun run() {
-            if (downloadId <= 0L || !::updateStatus.isInitialized) return
-            val state = UpdateManager.downloadState(this@MainActivity, downloadId) ?: return
-            updateProgress.isIndeterminate = state.totalBytes <= 0L
-            updateProgress.progress = state.progress
-            when (state.status) {
-                DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> {
-                    updateStatus.text = "Waiting for network…"; handler.postDelayed(this, 700L)
-                }
-                DownloadManager.STATUS_RUNNING -> {
-                    updateStatus.text = "Downloading update · " + state.progress + "%"
-                    handler.postDelayed(this, 700L)
-                }
-                DownloadManager.STATUS_SUCCESSFUL -> {
-                    updateProgress.progress = 100; updateStatus.text = "Download complete · ready to verify"
-                    val done = downloadId; downloadId = -1L
-                    updateButton.text = "Install update"; updateButton.isEnabled = true
-                    updateButton.setOnClickListener { installUpdate(done) }
-                }
-                else -> {
-                    downloadId = -1L; UpdateManager.clearDownload(this@MainActivity)
-                    updateStatus.text = "Download failed"; updateNotes.text = "Check your connection and retry."
-                    updateButton.text = "Download again"; updateButton.isEnabled = true
-                }
+            if (!screenResumed || tab != 4 || downloadId <= 0L || !::updateStatus.isInitialized) return
+            val state = UpdateManager.downloadState(this@MainActivity, downloadId)
+            if (UpdateManager.isActiveDownload(state?.status)) {
+                updateProgress.visibility = View.VISIBLE
+                updateProgress.isIndeterminate = (state?.totalBytes ?: 0L) <= 0L
+                updateProgress.progress = state?.progress ?: 0
+                updateStatus.text = if (state?.status == DownloadManager.STATUS_RUNNING)
+                    "Downloading update · " + state.progress + "%" else "Waiting for network…"
+                handler.postDelayed(this, 700L)
+            } else {
+                downloadId = -1L
+                restoreUpdateState()
             }
         }
     }
 
     private fun restoreUpdateState() {
-        if (!::updateStatus.isInitialized) return
+        if (!::updateStatus.isInitialized || tab != 4 || BuildConfig.BUILD_TYPE == "launcherPreview") return
+        if (verifyingUpdate) {
+            updateStatus.text = "Verifying downloaded update…"
+            updateButton.isEnabled = false
+            return
+        }
         val id = UpdateManager.savedDownloadId(this)
         val state = if (id > 0L) UpdateManager.downloadState(this, id) else null
-        when (state?.status) {
-            DownloadManager.STATUS_SUCCESSFUL -> {
+        when {
+            state?.status == DownloadManager.STATUS_SUCCESSFUL -> {
                 updateStatus.text = "Downloaded update is ready"
+                updateNotes.text = "The APK checksum, version and signing identity will be verified before installation."
                 updateProgress.visibility = View.GONE
-                updateButton.text = "Install update"
+                updateButton.text = if (packageManager.canRequestPackageInstalls()) "Install update" else "Allow installation"
                 updateButton.isEnabled = true
-                updateButton.setOnClickListener { installUpdate(id) }
             }
-            DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING -> {
-                downloadId = id; updateButton.text = "Downloading…"; updateButton.isEnabled = false
-                handler.post(downloadPoll)
+            UpdateManager.isActiveDownload(state?.status) -> {
+                downloadId = id
+                updateProgress.visibility = View.VISIBLE
+                updateProgress.isIndeterminate = (state?.totalBytes ?: 0L) <= 0L
+                updateProgress.progress = state?.progress ?: 0
+                updateStatus.text = if (state?.status == DownloadManager.STATUS_RUNNING)
+                    "Downloading update · " + state.progress + "%" else "Waiting for network…"
+                updateButton.text = "Downloading…"
+                updateButton.isEnabled = false
+                scheduleDownloadPoll()
+            }
+            id > 0L -> {
+                UpdateManager.clearDownload(this)
+                updateProgress.visibility = View.GONE
+                updateStatus.text = "Download interrupted or unavailable"
+                updateNotes.text = "Check your connection and retry. No update was installed."
+                updateButton.text = if (release == null) "Check for updates" else "Download again"
+                updateButton.isEnabled = true
             }
             else -> {
-                if (id > 0L) UpdateManager.clearDownload(this)
-                if (release == null) checkUpdates(false)
+                updateProgress.visibility = View.GONE
+                if (updateCheckInFlight) {
+                    updateStatus.text = "Checking latest signed release…"
+                    updateButton.isEnabled = false
+                } else if (hasUpdateCheck) renderUpdateCheckResult() else checkUpdates(false)
             }
         }
     }
 
     private fun installUpdate(id: Long) {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+        if (verifyingUpdate || id != UpdateManager.savedDownloadId(this)) return
+        if (!packageManager.canRequestPackageInstalls()) {
             updateStatus.text = "Allow SOT Widget to install its update"
+            updateNotes.text = "Enable installation from this source in Android settings, then return and tap Install update."
             updateButton.text = "Grant install permission"
-            updateButton.setOnClickListener {
+            try {
                 startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
+            } catch (e: Exception) {
+                updateNotes.text = e.message ?: "Open Android's Install unknown apps settings."
             }
             return
         }
+        verifyingUpdate = true
         updateButton.isEnabled = false
         updateStatus.text = "Verifying APK checksum…"
         Thread {
             val valid = UpdateManager.verifyDownloadedApk(this, id)
             val metadataError = if (valid) UpdateManager.verifyDownloadedApkMetadata(this) else null
             runOnUiThread {
+                verifyingUpdate = false
                 if (!valid || metadataError != null) {
-                    updateStatus.text = "APK verification failed"
-                    updateNotes.text = metadataError ?: "The checksum did not match. The package was not installed."
-                    updateButton.text = "Download again"; updateButton.isEnabled = true
-                    updateButton.setOnClickListener { if (release == null) checkUpdates(true) else downloadUpdate() }
                     UpdateManager.clearDownload(this)
+                    if (!isFinishing && !isDestroyed && tab == 4) {
+                        updateStatus.text = "APK verification failed"
+                        updateNotes.text = metadataError ?: "The checksum did not match. The package was not installed."
+                        updateButton.text = "Download again"
+                        updateButton.isEnabled = true
+                    }
                     return@runOnUiThread
                 }
+                // Never launch the installer over another app or after the user has navigated away.
+                if (!screenResumed || isFinishing || isDestroyed || tab != 4) return@runOnUiThread
                 try {
                     UpdateManager.launchInstaller(this, id)
-                    // Keep the verified download until the new version is actually running.
-                    // If the user cancels Android's installer, the Install action remains available.
-                    updateButton.text = "Installer opened"
+                    updateStatus.text = "Confirm the update in Android's installer"
+                    updateButton.text = "Install update"
                 } catch (e: Exception) {
-                    updateStatus.text = "Could not open installer"; updateNotes.text = e.message ?: "Try again."
-                    updateButton.isEnabled = true
+                    updateStatus.text = "Could not open installer"
+                    updateNotes.text = e.message ?: "Try again."
                 }
+                updateButton.isEnabled = true
             }
         }.start()
     }
