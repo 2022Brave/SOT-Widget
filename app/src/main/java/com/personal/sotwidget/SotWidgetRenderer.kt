@@ -83,6 +83,7 @@ object SotWidgetRenderer {
                 val compact = widthDp in 1..179
                 val wide = selectedLayout == R.layout.widget_sot_wide
                 val short = heightDp in 1..99 && !wide
+                val tightWide = wide && heightDp in 1..100
                 val reduced = compact || short
                 val showBattery = WidgetPreferences.showBattery(context, id)
                 val showRing = WidgetPreferences.showRing(context, id)
@@ -92,12 +93,13 @@ object SotWidgetRenderer {
                 views.setViewVisibility(R.id.widget_status, if (showBattery) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.battery_summary, if (short || !showBattery) View.GONE else View.VISIBLE)
                 views.setViewVisibility(R.id.battery_detail, if (reduced || !showBattery) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_extra, if (short || !showBattery) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.today_metric, if (short) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.period_metric, if (short) View.GONE else View.VISIBLE)
-                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
-                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 21f else 24f)
+                views.setViewVisibility(R.id.battery_extra, if (short || tightWide || !showBattery) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.today_metric, if (short || tightWide) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.period_metric, if (short || tightWide) View.GONE else View.VISIBLE)
+                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact || wide) 21f else 27f)
+                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact || wide) 21f else 27f)
                 views.setTextColor(R.id.widget_title, colors.primary)
+                views.setTextColor(R.id.widget_timer_caption, colors.secondary)
                 views.setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
                 views.setTextColor(R.id.today_metric, colors.secondary)
                 views.setTextColor(R.id.period_metric, colors.secondary)
@@ -141,13 +143,15 @@ object SotWidgetRenderer {
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
                 views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
             }
-            val progress = if (hasAccess && !missingCharge) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
+            val progress = if (hasAccess) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
-                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(colors.accent, progress, theme))
+                views.setContentDescription(R.id.widget_ring, if (hasAccess) "Daily screen-time goal: ${(progress * 100).toInt()} percent" else "Daily screen-time goal: usage access needed")
                 if (kind == Kind.RING) {
                     val showRing = WidgetPreferences.showRing(context, id)
-                    views.setViewVisibility(R.id.widget_ring, if (showRing) View.VISIBLE else View.GONE)
-                    views.setViewVisibility(R.id.widget_ring_center, if (showRing) View.VISIBLE else View.GONE)
+                    views.setViewVisibility(R.id.widget_ring_container, if (showRing) View.VISIBLE else View.GONE)
+                    views.setViewVisibility(R.id.widget_goal_label, if (showRing) View.VISIBLE else View.GONE)
+                    views.setTextViewText(R.id.widget_ring_center, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
                 }
@@ -195,7 +199,12 @@ object SotWidgetRenderer {
     }
     private data class Palette(val accent: Int, val primary: Int, val secondary: Int)
     private fun palette(theme: Int, accent: Int) = when (theme) {
-        WidgetPreferences.LIGHT -> Palette(accent, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
+        WidgetPreferences.LIGHT -> Palette(when (accent) {
+            Color.rgb(52, 211, 153) -> 0xFF087A54.toInt()
+            Color.rgb(167, 139, 250) -> 0xFF6546BC.toInt()
+            Color.rgb(251, 191, 36) -> 0xFF895900.toInt()
+            else -> 0xFF006B80.toInt()
+        }, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
         WidgetPreferences.LIQUID_GLASS -> Palette(accent, Color.WHITE, Color.rgb(235, 242, 248))
         else -> Palette(accent, Color.WHITE, Color.rgb(170, 180, 190))
     }
@@ -233,7 +242,7 @@ object SotWidgetRenderer {
         val size = 256
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val stroke = 22f
+        val stroke = 17f
         val inset = stroke / 2f + 8f
         val bounds = RectF(inset, inset, size - inset, size - inset)
         val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -245,10 +254,10 @@ object SotWidgetRenderer {
             shader = SweepGradient(size / 2f, size / 2f,
                 intArrayOf(blend(accent, Color.WHITE, .28f), accent, blend(accent, Color.BLACK, .3f), blend(accent, Color.WHITE, .28f)),
                 floatArrayOf(0f, .36f, .72f, 1f))
-            setShadowLayer(18f, 0f, 0f, accent)
+            if (theme != WidgetPreferences.LIGHT) setShadowLayer(9f, 0f, 0f, accent)
         }
         canvas.drawArc(bounds, 0f, 360f, false, track)
-        canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
+        if (progress > 0f) canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
         return bitmap
     }
     private fun blend(a: Int, b: Int, amount: Float): Int {

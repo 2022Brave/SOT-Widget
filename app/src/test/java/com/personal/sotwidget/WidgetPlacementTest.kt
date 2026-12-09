@@ -77,6 +77,19 @@ class WidgetPlacementTest {
             val views = RemoteViews(app.packageName, layout)
             val root = views.apply(app, AppWidgetHostView(app))
             assertEquals(app.resources.getResourceEntryName(layout), R.id.widget_root, root.id)
+            assertTrue(root.findViewById<android.widget.Chronometer>(R.id.time_value) != null)
+            assertTrue(root.findViewById<TextView>(R.id.period_label) != null)
+            assertTrue(root.findViewById<TextView>(R.id.time_placeholder) != null)
+            if (layout == R.layout.widget_sot_card || layout == R.layout.widget_sot_wide) {
+                for (id in listOf(R.id.widget_timer_caption, R.id.battery_summary, R.id.battery_detail, R.id.battery_extra,
+                    R.id.today_metric, R.id.period_metric, R.id.widget_cycle, R.id.widget_refresh)) {
+                    assertTrue("Missing required card field $id", root.findViewById<TextView>(id) != null)
+                }
+            }
+            if (layout == R.layout.widget_sot_ring) {
+                assertTrue(root.findViewById<android.widget.FrameLayout>(R.id.widget_ring_container) != null)
+                assertTrue(root.findViewById<TextView>(R.id.widget_ring_center) != null)
+            }
         }
     }
 }

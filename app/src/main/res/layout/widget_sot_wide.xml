@@ -16,7 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:padding="9dp">
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -63,9 +63,9 @@
             android:orientation="horizontal">
             <ImageView
                 android:id="@+id/widget_ring"
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:layout_marginEnd="10dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="7dp"
                 android:contentDescription="Screen-time progress"
                 android:scaleType="fitCenter" />
             <LinearLayout
@@ -76,6 +76,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:id="@+id/widget_timer_caption"
                     android:text="SCREEN-ON TIME"
                     android:textColor="#82909E"
                     android:textSize="8sp"
@@ -84,7 +85,8 @@
                     android:id="@+id/time_value"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:format="%s"
                     android:includeFontPadding="false"
                     android:text="00:00:00"
@@ -95,7 +97,8 @@
                     android:id="@+id/time_placeholder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:text="—"
                     android:textColor="#FFFFFF"
@@ -107,7 +110,7 @@
                 android:importantForAccessibility="no"
                 android:layout_width="1dp"
                 android:layout_height="34dp"
-                android:layout_marginHorizontal="12dp"
+                android:layout_marginHorizontal="7dp"
                 android:background="#334B5968" />
             <LinearLayout
                 android:layout_width="0dp"
