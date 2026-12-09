@@ -155,7 +155,7 @@ object ChargeTracker {
     fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         if (snapshot.level !in 0..100) return
         // Sampled from existing battery/charging events and the 15-minute worker.
-        // BatteryHistory internally rate-limits writes and retains only seven days.
+        // BatteryHistory internally rate-limits writes and retains up to thirty days.
         BatteryHistory.record(context, snapshot)
         val p = prefs(context)
         val now = System.currentTimeMillis()

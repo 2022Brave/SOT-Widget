@@ -455,6 +455,7 @@ class MainActivity : Activity() {
         }
         apps.addView(search, params(4, 4))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val distribution = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val categoriesAvailable = listOf("All") + categories.values.distinct().sorted()
         if (appCategory !in categoriesAvailable) appCategory = "All"
         fun renderRows() {
@@ -469,6 +470,8 @@ class MainActivity : Activity() {
             } }
             if (filtered.isEmpty()) list.addView(text("No matching recorded app usage.", 12, muted(), false))
             val sum = filtered.sumOf { it.millis }
+            distribution.removeAllViews()
+            if (sum > 0L) distribution.addView(UsageDistributionView(this, filtered.sortedByDescending { it.millis }, themeColors(), readableAccent()))
             filtered.take(50).forEachIndexed { i, app ->
                 list.addView(appUsageRow(i + 1, app))
                 list.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -488,6 +491,7 @@ class MainActivity : Activity() {
         }
         renderControls()
         apps.addView(controls)
+        apps.addView(distribution, params(8, 4))
         apps.addView(list, params(8, 0))
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -663,6 +667,23 @@ class MainActivity : Activity() {
                     WidgetPreferences.setGoalMinutes(this, minutes); WidgetUpdater.refresh(this); showTab()
                 }
             }
+            body.addView(action("Set custom goal in minutes") {
+                val input = EditText(this).apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setText(WidgetPreferences.goalMinutes(this@MainActivity).toString())
+                    hint = "15–1440 minutes"
+                }
+                val dialog = android.app.AlertDialog.Builder(this).setTitle("Daily goal · minutes").setView(input)
+                    .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
+                dialog.setOnShowListener {
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val value = input.text.toString().toIntOrNull()
+                        if (value == null || value !in 15..1440) input.error = "Enter 15–1440 minutes"
+                        else { WidgetPreferences.setGoalMinutes(this, value); WidgetUpdater.refresh(this); dialog.dismiss(); showTab() }
+                    }
+                }
+                dialog.show()
+            }, params(8, 0))
         }
         host.addView(goal, params(0, 10))
 
@@ -1205,15 +1226,8 @@ class MainActivity : Activity() {
         val context = applicationContext
         val job = analyticsExecutor.submit {
             val result = runCatching {
-                if (detailRange.count == 1) RangeAnalytics.buckets(detailRange).map { bucket ->
-                    val reading = RangeAnalytics.appUsageBetween(context, app.packageName, bucket.start, bucket.end)
-                    TrendPoint(bucket.label, reading?.toFloat(), reading?.let { SotCalculator.formattedTime(it) } ?: "No records", "Recorded foreground usage")
-                } else (0 until detailRange.count).map { i ->
-                    val day = detailRange.first.plusDays(i.toLong())
-                    val range = AnalyticsRange(day, day)
-                    val result = RangeAnalytics.usage(context, range)
-                    val reading = result.apps.firstOrNull { it.packageName == app.packageName }?.millis
-                    TrendPoint(day.toString().takeLast(5), reading?.toFloat(), reading?.let { SotCalculator.formattedTime(it) } ?: "No records", "Recorded foreground usage")
+                RangeAnalytics.usage(context, detailRange, app.packageName).selectedApp.map { slice ->
+                    TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records", "Observed foreground usage")
                 }
             }
             if (Thread.currentThread().isInterrupted) return@submit
