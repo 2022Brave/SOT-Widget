@@ -296,7 +296,7 @@ class MainActivity : Activity() {
             }
         }
         fun pair(left: View, right: View) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; baselineAligned = false }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             row.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
             row.addView(right, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
             host.addView(row, params(0, 10))
