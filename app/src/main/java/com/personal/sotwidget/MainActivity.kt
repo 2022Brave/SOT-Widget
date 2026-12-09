@@ -35,6 +35,14 @@ class MainActivity : Activity() {
     private lateinit var updateButton: TextView
     private var tab = 0
     private var requestedAppPackage: String? = null
+    private var usageRange = AnalyticsRange.recent(7)
+    private var batteryRange = AnalyticsRange.recent(7)
+    private var chargeRange = AnalyticsRange.recent(30)
+    private var batteryMetric = "Level"
+    private var chargeSource = "All"
+    private var appSort = "Most used"
+    private var appCategory = "All"
+    private var appSearch = ""
     private lateinit var headline: TextView
     private lateinit var eyebrow: TextView
     private val settingsExpanded = mutableMapOf<String, Boolean>()
@@ -97,6 +105,7 @@ class MainActivity : Activity() {
         if (intent.hasExtra("open_tab")) {
             tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
             requestedAppPackage = if (tab == 1) intent.getStringExtra("open_app_package") else null
+            if (requestedAppPackage != null) { usageRange = AnalyticsRange.recent(7); appCategory = "All"; appSearch = "" }
             showTab()
         }
     }
@@ -242,7 +251,7 @@ class MainActivity : Activity() {
         })
         c.addView(text("Live screen-on time", 13, muted(), false))
         val goal = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        goal.addView(text("Daily goal · 8 hours", 12, muted(), true), LinearLayout.LayoutParams(0, -2, 1f))
+        goal.addView(text("Daily goal · " + WidgetPreferences.goalLabel(this), 12, muted(), true), LinearLayout.LayoutParams(0, -2, 1f))
         goal.addView(text("—", 13, readableAccent(), true).apply { tag = "sot_goal" })
         c.addView(goal, params(18, 8))
         c.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -287,73 +296,206 @@ class MainActivity : Activity() {
         host.addView(p)
     }
 
+    private fun filterStrip(parent: LinearLayout, choices: List<String>, selected: String, change: (String) -> Unit) {
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = false }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        choices.forEach { item ->
+            val active = selected == item
+            row.addView(text(item, 12, if (active) Color.BLACK else primary(), true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = ripple(if (active) accent() else panel(), 14, if (active) accent() else border())
+                isClickable = true; isFocusable = true; isSelected = active
+                contentDescription = item + if (active) ", selected" else ""
+                setOnClickListener { change(item) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        }
+        scroll.addView(row)
+        parent.addView(scroll, params(8, 4))
+    }
+
+    private fun rangeControls(range: AnalyticsRange, change: (AnalyticsRange) -> Unit): LinearLayout {
+        val c = card()
+        c.addView(text("DATE RANGE", 10, muted(), true))
+        c.addView(text(range.caption(), 16, primary(), true), params(5, 0))
+        val selected = when (range) {
+            AnalyticsRange.recent(1) -> "Today"
+            AnalyticsRange.yesterday() -> "Yesterday"
+            AnalyticsRange.recent(7) -> "7 days"
+            AnalyticsRange.recent(30) -> "30 days"
+            else -> "Custom"
+        }
+        filterStrip(c, listOf("Today", "Yesterday", "7 days", "30 days", "Custom"), selected) {
+            when (it) {
+                "Today" -> change(AnalyticsRange.recent(1))
+                "Yesterday" -> change(AnalyticsRange.yesterday())
+                "7 days" -> change(AnalyticsRange.recent(7))
+                "30 days" -> change(AnalyticsRange.recent(30))
+                else -> pickRange(range, change)
+            }
+        }
+        return c
+    }
+
+    private fun pickRange(range: AnalyticsRange, change: (AnalyticsRange) -> Unit) {
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(date: java.time.LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = android.app.DatePickerDialog(this, { _, y, m, d ->
+            val first = java.time.LocalDate.of(y, m + 1, d)
+            val maximum = minOf(today, first.plusDays(29))
+            val last = range.last.coerceIn(first, maximum)
+            android.app.DatePickerDialog(this, { _, ey, em, ed ->
+                val end = java.time.LocalDate.of(ey, em + 1, ed)
+                if (!end.isBefore(first) && !end.isAfter(maximum)) change(AnalyticsRange(first, end))
+            }, last.year, last.monthValue - 1, last.dayOfMonth).apply {
+                setTitle("End date (up to 30 days)")
+                datePicker.maxDate = at(maximum)
+                datePicker.minDate = at(first)
+                show()
+            }
+        }, range.first.year, range.first.monthValue - 1, range.first.dayOfMonth)
+        start.setTitle("Start date")
+        start.datePicker.maxDate = at(today)
+        start.show()
+    }
+
     private fun appsPage() {
         if (!SotCalculator.hasUsageAccess(this)) {
             val missing = card()
             missing.addView(text("USAGE ACCESS REQUIRED", 11, muted(), true))
-            missing.addView(text("Enable Usage Access to see weekly screen-time trends and app-wise usage.", 14, primary(), true))
+            missing.addView(text("Enable Usage Access to see recorded screen-time and app usage.", 14, primary(), true))
             missing.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(10, 0))
             host.addView(missing)
             return
         }
+        val range = usageRange
+        host.addView(rangeControls(range) { usageRange = it; requestedAppPackage = null; showTab() }, params(0, 12))
         val generation = pageGeneration
         val loading = card()
         loading.addView(text("Loading recorded usage…", 14, muted(), false))
         host.addView(loading, params(0, 12))
         val appContext = applicationContext
         analyticsJob = analyticsExecutor.submit {
-            val result = runCatching { UsageAnalytics.weekly(appContext) to UsageAnalytics.topApps(appContext, 12) }
+            val result = runCatching {
+                val current = RangeAnalytics.usage(appContext, range)
+                val previous = RangeAnalytics.usage(appContext, range.previous())
+                val categories = current.apps.associate { it.packageName to RangeAnalytics.category(appContext, it.packageName) }
+                Triple(current, previous, categories)
+            }
             if (Thread.currentThread().isInterrupted) return@submit
             runOnUiThread {
                 if (isDestroyed || isFinishing || generation != pageGeneration || tab != 1) return@runOnUiThread
                 host.removeView(loading)
-                result.fold(
-                    onSuccess = { (days, top) ->
-                        renderAppsAnalytics(days, top)
-                        val selectedPackage = requestedAppPackage
-                        requestedAppPackage = null
-                        // Only open a record verified against the freshly queried local usage list.
-                        if (selectedPackage != null && screenResumed) {
-                            top.firstOrNull { it.packageName == selectedPackage }?.let { showAppUsageDetails(it) }
-                        }
-                    },
-                    onFailure = {
-                        val error = card()
-                        error.addView(text("Usage history unavailable", 15, primary(), true))
-                        error.addView(text("Check Usage Access and try again.", 12, muted(), false))
-                        error.addView(action("Retry") { showTab() }, params(10, 0))
-                        host.addView(error)
-                    }
-                )
+                result.fold(onSuccess = { (current, previous, categories) ->
+                    renderAppsAnalytics(current, previous, categories, range)
+                    val selected = requestedAppPackage
+                    requestedAppPackage = null
+                    if (selected != null && screenResumed) current.apps.firstOrNull { it.packageName == selected }?.let { showAppUsageDetails(it) }
+                }, onFailure = {
+                    val error = card()
+                    error.addView(text("Usage history unavailable", 15, primary(), true))
+                    error.addView(action("Retry") { showTab() }, params(10, 0))
+                    host.addView(error)
+                })
             }
         }
     }
 
-    private fun renderAppsAnalytics(days: List<DailySot>, top: List<AppSot>) {
+    private fun renderAppsAnalytics(current: UsageSummary, previous: UsageSummary, categories: Map<String, String>, range: AnalyticsRange) {
         val trend = card()
-        trend.addView(text("LAST 7 DAYS", 10, muted(), true))
-        val total = days.sumOf { it.millis }
-        metric(trend, SotCalculator.formattedTime(total), "Total screen-on time this week", 27, accent(), null)
-        if (days.isNotEmpty()) {
-            trend.addView(InteractiveTrendView(this, days.map { day ->
-                TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis),
-                    "Recorded screen-on time")
-            }, themeColors(), readableAccent()), params(10, 4))
-        } else {
-            trend.addView(text("No daily records are available.", 12, muted(), false))
+        trend.addView(text(if (range.count == 1) "HOURLY SCREEN TIME" else "DAILY SCREEN TIME", 10, muted(), true))
+        val recorded = current.screen.mapNotNull { it.millis }
+        val total = recorded.sum()
+        metric(trend, if (recorded.isEmpty()) "No records" else SotCalculator.formattedTime(total), "Recorded screen-on time", 30, accent(), null)
+        val comparable = current.screen.isNotEmpty() && current.screen.all { it.millis != null } &&
+            previous.screen.size == current.screen.size && previous.screen.all { it.millis != null } &&
+            range.last.isBefore(java.time.LocalDate.now())
+        val oldTotal = previous.screen.mapNotNull { it.millis }.sum()
+        if (comparable && oldTotal > 0L) {
+            val delta = (total - oldTotal) * 100.0 / oldTotal
+            trend.addView(text(String.format(Locale.US, "%+.0f%% vs previous period", delta), 13, readableAccent(), true), params(5, 4))
+        } else trend.addView(text("Comparison unavailable for partial days or incomplete records.", 11, muted(), false))
+        val points = current.screen.map { slice ->
+            TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records", "Observed screen-on time")
         }
-        trend.addView(text("Tap a day to inspect its recorded screen time. Today is a partial day.", 11, muted(), false), params(6, 0))
+        if (points.isNotEmpty()) {
+            trend.addView(InteractiveTrendView(this, points, themeColors(), readableAccent()), params(10, 4))
+            if (range.count == 1) {
+                val heatmap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val max = recorded.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+                points.chunked(6).forEach { chunk ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    chunk.forEach { point ->
+                        val intensity = ((point.value ?: 0f) / max).coerceIn(0f, 1f)
+                        val bg = android.graphics.Color.rgb(
+                            (android.graphics.Color.red(border()) * (1 - intensity) + android.graphics.Color.red(accent()) * intensity).toInt(),
+                            (android.graphics.Color.green(border()) * (1 - intensity) + android.graphics.Color.green(accent()) * intensity).toInt(),
+                            (android.graphics.Color.blue(border()) * (1 - intensity) + android.graphics.Color.blue(accent()) * intensity).toInt())
+                        row.addView(text(point.label, 10, if (intensity > .55f) Color.BLACK else primary(), true).apply {
+                            gravity = Gravity.CENTER; background = shape(bg, 8, border())
+                            contentDescription = point.label + ", " + point.formatted
+                            setOnClickListener { android.widget.Toast.makeText(this@MainActivity, point.label + " · " + point.formatted, android.widget.Toast.LENGTH_SHORT).show() }
+                        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                    }
+                    heatmap.addView(row)
+                }
+                trend.addView(text("HOURLY ACTIVITY MAP", 10, muted(), true), params(12, 4))
+                trend.addView(heatmap)
+            }
+        }
+        trend.addView(text("Android retains detailed usage events for a limited time. Missing records are not zero; observed totals can be incomplete. Today's data is partial.", 11, muted(), false), params(8, 0))
         host.addView(trend, params(0, 12))
 
         val apps = card()
-        apps.addView(text("TOP APPS · 7 DAYS", 10, muted(), true))
-        if (top.isEmpty()) apps.addView(text("No app usage records are available for this period yet.", 12, muted(), false))
-        top.forEachIndexed { index, app ->
-            apps.addView(appUsageRow(index + 1, app))
+        apps.addView(text("APP USAGE", 10, muted(), true))
+        val search = EditText(this).apply {
+            hint = "Search app or package"; setSingleLine(true); setTextColor(primary()); setHintTextColor(muted())
+            setText(appSearch); textSize = 14f
         }
-        apps.addView(text("App totals come from Android UsageStats and may differ slightly from the phone's Digital Wellbeing totals.", 11, muted(), false).apply {
-            setPadding(0, dp(8), 0, 0)
+        apps.addView(search, params(4, 4))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val categoriesAvailable = listOf("All") + categories.values.distinct().sorted()
+        if (appCategory !in categoriesAvailable) appCategory = "All"
+        fun renderRows() {
+            list.removeAllViews()
+            val filtered = current.apps.filter { app ->
+                (appCategory == "All" || categories[app.packageName] == appCategory) &&
+                    (app.name.contains(appSearch, true) || app.packageName.contains(appSearch, true))
+            }.let { rows -> when (appSort) {
+                "A–Z" -> rows.sortedBy { it.name.lowercase(Locale.getDefault()) }
+                "Least used" -> rows.sortedBy { it.millis }
+                else -> rows.sortedByDescending { it.millis }
+            } }
+            if (filtered.isEmpty()) list.addView(text("No matching recorded app usage.", 12, muted(), false))
+            val sum = filtered.sumOf { it.millis }
+            filtered.take(50).forEachIndexed { i, app ->
+                list.addView(appUsageRow(i + 1, app))
+                list.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000; progress = if (sum > 0) (app.millis.toDouble() / sum * 1000).toInt() else 0
+                    progressTintList = android.content.res.ColorStateList.valueOf(readableAccent())
+                    progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
+                    contentDescription = "Share of matching app usage"
+                }, LinearLayout.LayoutParams(-1, dp(4)).apply { bottomMargin = dp(8) })
+            }
+            if (filtered.size > 50) list.addView(text("Showing 50 of ${filtered.size} matching apps. Search to narrow results.", 11, muted(), false))
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderControls() {
+            controls.removeAllViews()
+            filterStrip(controls, listOf("Most used", "Least used", "A–Z"), appSort) { appSort = it; renderControls(); renderRows() }
+            filterStrip(controls, categoriesAvailable, appCategory) { appCategory = it; renderControls(); renderRows() }
+        }
+        renderControls()
+        apps.addView(controls)
+        apps.addView(list, params(8, 0))
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { appSearch = s?.toString().orEmpty(); renderRows() }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
+        renderRows()
+        apps.addView(text("App totals use observed foreground activity events and can overlap during split-screen use. Categories depend on app metadata.", 11, muted(), false), params(8, 0))
         host.addView(apps)
     }
 
@@ -391,16 +533,23 @@ class MainActivity : Activity() {
         }
         profiles.addView(text("Android does not expose a reliable charger brand/model identifier to ordinary apps. These profiles are inferred from source type and observed electrical behaviour.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(profiles, params(0, 12))
+        host.addView(rangeControls(chargeRange) { chargeRange = it; showTab() }, params(0, 12))
         val history = card()
-        history.addView(text("RECENT CHARGING SESSIONS", 10, muted(), true))
-        val sessions = ChargeTracker.sessions(this).filter { it.durationMs >= 60_000L && it.peakWatts > 0f }
-        if (sessions.isEmpty()) history.addView(text("Completed charging sessions will appear here.", 12, muted(), false))
-        val recentSessions = sessions.take(6)
+        history.addView(text("COMPLETED CHARGING SESSIONS", 10, muted(), true))
+        val all = ChargeTracker.sessions(this).filter { it.endedAt >= chargeRange.start() && it.endedAt < chargeRange.end() }
+        val sources = listOf("All") + all.map { it.charger.substringBefore(" · ") }.distinct().sorted()
+        if (chargeSource !in sources) chargeSource = "All"
+        filterStrip(history, sources, chargeSource) { chargeSource = it; showTab() }
+        val sessions = all.filter { chargeSource == "All" || it.charger.substringBefore(" · ") == chargeSource }
+        metric(history, sessions.size.toString(), "Recorded completed sessions in period", 23, accent(), null)
+        if (sessions.isNotEmpty()) metric(history, SotCalculator.formattedTime(sessions.map { it.durationMs }.average().toLong()), "Average recorded duration", 18, primary(), null)
+        if (sessions.isEmpty()) history.addView(text("No completed sessions recorded in this range.", 12, muted(), false))
+        val recentSessions = sessions.take(30)
         if (recentSessions.isNotEmpty()) {
             val dates = java.text.SimpleDateFormat("dd/MM", Locale.getDefault())
             history.addView(InteractiveTrendView(this, recentSessions.asReversed().map { session ->
-                TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts,
-                    String.format(Locale.US, "%.1f W", session.peakWatts),
+                TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts.takeIf { it > 0f },
+                    if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Unavailable",
                     SotCalculator.formattedTime(session.durationMs) + " · " + session.startLevel + "% → " + session.endLevel + "%")
             }, themeColors(), readableAccent()), params(10, 6))
         }
@@ -412,7 +561,7 @@ class MainActivity : Activity() {
                 setPadding(0, dp(9), 0, dp(5))
             }
             row.addView(text(
-                String.format(Locale.US, "%.1f W", session.peakWatts) + "   ·   " +
+                (if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Power unavailable") + "   ·   " +
                     date + "   ·   " + session.startLevel + "% → " + session.endLevel + "%",
                 12, primary(), true
             ))
@@ -433,7 +582,20 @@ class MainActivity : Activity() {
             "Bars compare recorded session peak battery-side power, not wall-charger output.",
             10, muted(), false
         ).apply { setPadding(0, dp(8), 0, 0) })
-        host.addView(history)
+        if (sessions.size > 30) history.addView(text("Showing the latest 30 sessions in the selected range.", 11, muted(), false))
+        host.addView(history, params(0, 12))
+        val power = card()
+        power.addView(text("RECORDED CHARGING POWER", 10, muted(), true))
+        val samples = BatteryHistory.samplesBetween(this, chargeRange.start(), chargeRange.end())
+            .filter { it.activelyCharging && it.currentAvailable && (chargeSource == "All" || it.source == chargeSource) }
+        val powerPoints = RangeAnalytics.buckets(chargeRange).map { bucket ->
+            val values = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
+            val peak = values.maxOfOrNull { it.powerW }
+            TrendPoint(bucket.label, peak, peak?.let { String.format(Locale.US, "%.1f W", it) } ?: "No samples", "Highest sampled charging power in interval")
+        }
+        if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent()), params(10, 0))
+        power.addView(text("Uses new sensor-valid samples only; brief peaks and old readings may be missing.", 11, muted(), false), params(8, 0))
+        host.addView(power)
     }
 
     private fun batteryPage() {
@@ -453,81 +615,34 @@ class MainActivity : Activity() {
         note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Device cycle count is hardware-reported; equivalent cycles are estimated from discharge.\n• Estimated cycles can undercount when Android restricts background sampling.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
         host.addView(note, params(0, 12))
 
+        host.addView(rangeControls(batteryRange) { batteryRange = it; showTab() }, params(0, 12))
         val trend = card()
-        trend.addView(text("BATTERY TREND · LAST 7 DAYS", 10, muted(), true))
-        val samples = BatteryHistory.samples(this)
-        if (samples.isEmpty()) {
-            trend.addView(text("Battery trends will appear as the app and scheduled tracker collect samples.", 12, muted(), false)
-                .apply { setPadding(0, dp(8), 0, 0) })
-        } else {
-            val labelFormat = java.text.SimpleDateFormat("EEE · dd MMM", Locale.getDefault())
-            val calendar = java.util.Calendar.getInstance()
-            val dayStarts = (6 downTo 0).map { offset ->
-                (calendar.clone() as java.util.Calendar).apply {
-                    add(java.util.Calendar.DAY_OF_YEAR, -offset)
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }.timeInMillis
+        trend.addView(text("BATTERY HISTORY", 10, muted(), true))
+        filterStrip(trend, listOf("Level", "Temperature", "Voltage", "Drain"), batteryMetric) { batteryMetric = it; showTab() }
+        val samples = BatteryHistory.samplesBetween(this, batteryRange.start(), batteryRange.end())
+        val points = RangeAnalytics.buckets(batteryRange).map { bucket ->
+            val readings = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
+            val drain = readings.zipWithNext().filter { (a, b) ->
+                !a.plugged && !b.plugged && b.timestamp - a.timestamp in 1L..3_600_000L
             }
-            val dailyPoints = mutableListOf<TrendPoint>()
-            dayStarts.forEach { dayStart ->
-                val daySamples = samples.filter {
-                    val sampleDay = java.util.Calendar.getInstance().apply { timeInMillis = it.timestamp }
-                    sampleDay.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    sampleDay.set(java.util.Calendar.MINUTE, 0)
-                    sampleDay.set(java.util.Calendar.SECOND, 0)
-                    sampleDay.set(java.util.Calendar.MILLISECOND, 0)
-                    sampleDay.timeInMillis == dayStart
-                }
-                if (daySamples.isNotEmpty()) {
-                    val first = daySamples.first()
-                    val last = daySamples.last()
-                    val temperatures = daySamples.map { it.temperatureC }.filter { it > 0f }
-                    val temperatureText = if (temperatures.isNotEmpty())
-                        String.format(Locale.US, "%.1f–%.1f°C", temperatures.minOrNull(), temperatures.maxOrNull())
-                    else "Temperature unavailable"
-                    dailyPoints.add(TrendPoint(
-                        java.text.SimpleDateFormat("EEE", Locale.getDefault()).format(java.util.Date(dayStart)),
-                        last.level.toFloat(), last.level.toString() + "%",
-                        temperatureText + " · " + daySamples.size + " samples · Last recorded level"
-                    ))
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(0, dp(9), 0, dp(4))
-                    }
-                    row.addView(text(
-                        labelFormat.format(java.util.Date(dayStart)) + "   ·   " +
-                            first.level + "% → " + last.level + "%",
-                        12, primary(), true
-                    ))
-                    val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                        max = 100
-                        progress = last.level.coerceIn(0, 100)
-                        progressTintList = android.content.res.ColorStateList.valueOf(accent())
-                        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
-                    }
-                    row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
-                    row.addView(text(
-                        temperatureText + " · " + daySamples.size + " samples",
-                        10, muted(), false
-                    ).apply { setPadding(0, dp(4), 0, 0) })
-                    trend.addView(row)
-                } else {
-                    dailyPoints.add(TrendPoint(
-                        java.text.SimpleDateFormat("EEE", Locale.getDefault()).format(java.util.Date(dayStart)),
-                        null, "No samples", "No battery reading recorded for this day"
-                    ))
-                }
+            val observedHours = drain.sumOf { (a, b) -> b.timestamp - a.timestamp } / 3_600_000.0
+            val value: Float? = when (batteryMetric) {
+                "Temperature" -> readings.map { it.temperatureC }.filter { it > 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                "Voltage" -> readings.map { it.voltageV }.filter { it > 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                "Drain" -> if (observedHours > 0) (drain.sumOf { (a, b) -> (a.level - b.level).coerceAtLeast(0) } / observedHours).toFloat() else null
+                else -> readings.lastOrNull()?.level?.toFloat()
             }
-            trend.addView(InteractiveTrendView(this, dailyPoints, themeColors(), readableAccent(), 100f),
-                1, params(10, 8))
-            trend.addView(text(
-                "Trends use periodic device readings. Gaps can occur when Android limits background work.",
-                10, muted(), false
-            ).apply { setPadding(0, dp(8), 0, 0) })
+            val label = value?.let { when (batteryMetric) {
+                "Temperature" -> String.format(Locale.US, "%.1f°C", it)
+                "Voltage" -> String.format(Locale.US, "%.2f V", it)
+                "Drain" -> String.format(Locale.US, "%.1f%%/h", it)
+                else -> "${it.toInt()}%"
+            } } ?: "No samples"
+            TrendPoint(bucket.label, value, label, "${readings.size} readings · " + if (batteryMetric == "Drain") "Estimated sampled discharge rate" else "Recorded battery readings")
         }
+        if (points.isNotEmpty()) trend.addView(InteractiveLineChart(this, points, themeColors(), readableAccent(),
+            if (batteryMetric == "Level") 100f else null), params(10, 4))
+        trend.addView(text("History accumulates locally for up to 30 days, subject to sample limits and Android background restrictions. Drain is an estimate from nearby unplugged readings; gaps are not interpolated.", 11, muted(), false), params(8, 0))
         host.addView(trend)
     }
 
@@ -541,6 +656,15 @@ class MainActivity : Activity() {
             })
         }
         host.addView(tracking, params(0, 10))
+        val goal = settingsSection("DAILY SCREEN-TIME GOAL", false) { body ->
+            body.addView(text("Current goal · " + WidgetPreferences.goalLabel(this), 14, primary(), true))
+            listOf(60, 120, 180, 240, 360, 480, 600, 720).forEach { minutes ->
+                settingChoice(body, "${minutes / 60} hours", WidgetPreferences.goalMinutes(this) == minutes) {
+                    WidgetPreferences.setGoalMinutes(this, minutes); WidgetUpdater.refresh(this); showTab()
+                }
+            }
+        }
+        host.addView(goal, params(0, 10))
 
         val appearance = settingsSection("APP & WIDGET APPEARANCE", false) { body ->
             body.addView(text("GLOBAL DEFAULTS", 10, muted(), true).apply { setPadding(dp(4), 0, 0, dp(5)) })
@@ -977,7 +1101,7 @@ class MainActivity : Activity() {
         put("sot_charge", if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
             duration(cachedChargeSot + liveDelta) else "—")
         put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
-        val goalPercent = if (allowed) ((cachedTodaySot + liveDelta) / (8f * 60f * 60f * 1000f) * 100f).coerceIn(0f, 100f) else 0f
+        val goalPercent = if (allowed) ((cachedTodaySot + liveDelta) / WidgetPreferences.goalMillis(this).toFloat() * 100f).coerceIn(0f, 100f) else 0f
         put("sot_goal", if (allowed) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
         host.findViewWithTag<ProgressBar>("sot_goal_progress")?.apply {
             val next = goalPercent.toInt()
@@ -1066,7 +1190,8 @@ class MainActivity : Activity() {
         dialogContent.addView(text(SotCalculator.formattedTime(app.millis), 27, accent(), true).apply {
             setPadding(0, dp(14), 0, dp(3))
         })
-        dialogContent.addView(text("TOTAL USAGE · LAST 7 DAYS", 10, muted(), true))
+        val detailRange = usageRange
+        dialogContent.addView(text("RECORDED USAGE · " + detailRange.caption(), 10, muted(), true))
         val loading = text("Loading daily usage…", 12, muted(), false)
         dialogContent.addView(loading, params(10, 8))
         val dialog = android.app.AlertDialog.Builder(this)
@@ -1079,7 +1204,18 @@ class MainActivity : Activity() {
             .show()
         val context = applicationContext
         val job = analyticsExecutor.submit {
-            val result = runCatching { UsageAnalytics.dailyAppUsage(context, app.packageName) }
+            val result = runCatching {
+                if (detailRange.count == 1) RangeAnalytics.buckets(detailRange).map { bucket ->
+                    val reading = RangeAnalytics.appUsageBetween(context, app.packageName, bucket.start, bucket.end)
+                    TrendPoint(bucket.label, reading?.toFloat(), reading?.let { SotCalculator.formattedTime(it) } ?: "No records", "Recorded foreground usage")
+                } else (0 until detailRange.count).map { i ->
+                    val day = detailRange.first.plusDays(i.toLong())
+                    val range = AnalyticsRange(day, day)
+                    val result = RangeAnalytics.usage(context, range)
+                    val reading = result.apps.firstOrNull { it.packageName == app.packageName }?.millis
+                    TrendPoint(day.toString().takeLast(5), reading?.toFloat(), reading?.let { SotCalculator.formattedTime(it) } ?: "No records", "Recorded foreground usage")
+                }
+            }
             if (Thread.currentThread().isInterrupted) return@submit
             runOnUiThread {
                 if (isDestroyed || isFinishing || !dialog.isShowing) return@runOnUiThread
@@ -1088,9 +1224,7 @@ class MainActivity : Activity() {
                     loading.text = "No daily usage records available."
                 } else {
                     dialogContent.removeView(loading)
-                    dialogContent.addView(InteractiveTrendView(this, daily.map { day ->
-                        TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis), "Recorded foreground app usage")
-                    }, themeColors(), readableAccent()), params(10, 8))
+                    dialogContent.addView(InteractiveTrendView(this, daily, themeColors(), readableAccent()), params(10, 8))
                 }
             }
         }

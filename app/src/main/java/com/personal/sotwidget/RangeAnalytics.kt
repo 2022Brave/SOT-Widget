@@ -130,6 +130,37 @@ object RangeAnalytics {
         return UsageSummary(buckets.mapIndexed { i, b -> UsageSlice(b, if (observed[i] && count > 0) totals[i] else null) }, rows, count)
     }
 
+    fun appUsageBetween(context: Context, pkg: String, start: Long, end: Long): Long? {
+        if (!SotCalculator.hasUsageAccess(context) || end <= start) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val stream = manager.queryEvents((start - 12L * 3_600_000L).coerceAtLeast(0L), end)
+        val event = UsageEvents.Event()
+        val active = mutableSetOf<String>()
+        var since = 0L
+        var total = 0L
+        var seen = false
+        while (stream != null && stream.hasNextEvent()) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            stream.getNextEvent(event)
+            if (event.timeStamp >= start) seen = true
+            if (event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN || event.eventType == UsageEvents.Event.DEVICE_STARTUP) {
+                if (active.isNotEmpty()) total += overlap(since, event.timeStamp, start, end)
+                active.clear()
+            }
+            if (event.packageName != pkg) continue
+            val cls = event.className ?: ""
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> { if (active.isEmpty()) since = event.timeStamp; active.add(cls) }
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    if (active.remove(cls) && active.isEmpty()) total += overlap(since, event.timeStamp, start, end)
+                }
+            }
+        }
+        if (!seen) return null
+        if (active.isNotEmpty()) total += overlap(since, end, start, end)
+        return total
+    }
+
     fun category(context: Context, pkg: String): String {
         val c = runCatching { context.packageManager.getApplicationInfo(pkg, 0).category }.getOrDefault(-1)
         return when (c) {

@@ -1,0 +1,69 @@
+package com.personal.sotwidget
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.Gravity
+
+/** A selectable line chart; missing observations break the line, never interpolate. */
+class InteractiveLineChart(context: Context, private val points: List<TrendPoint>,
+    private val colors: SotTheme.Colors, private val accent: Int, fixedMaximum: Float? = null) : LinearLayout(context) {
+    private val maximum = (fixedMaximum ?: points.mapNotNull { it.value }.maxOrNull() ?: 1f).coerceAtLeast(1f)
+    private var selected = points.indexOfLast { it.value != null }.coerceAtLeast(0)
+    private val label = TextView(context).apply { textSize = 23f; setTextColor(accent) }
+    private val detail = TextView(context).apply { textSize = 12f; setTextColor(colors.secondary) }
+    private val plot = object : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val pad = 12 * resources.displayMetrics.density
+            val w = (width - 2 * pad).coerceAtLeast(1f)
+            val h = (height - 2 * pad).coerceAtLeast(1f)
+            fun x(i: Int) = pad + w * i / (points.size - 1).coerceAtLeast(1)
+            fun y(v: Float) = pad + h * (1 - (v / maximum).coerceIn(0f, 1f))
+            paint.color = colors.border; paint.strokeWidth = 1f
+            for (i in 0..4) canvas.drawLine(pad, pad + h * i / 4, pad + w, pad + h * i / 4, paint)
+            paint.color = accent; paint.strokeWidth = 3 * resources.displayMetrics.density; paint.strokeCap = Paint.Cap.ROUND
+            for (i in 1 until points.size) {
+                val a = points[i - 1].value; val b = points[i].value
+                if (a != null && b != null) canvas.drawLine(x(i - 1), y(a), x(i), y(b), paint)
+            }
+            points.forEachIndexed { i, p -> p.value?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else 2 * resources.displayMetrics.density, paint) } }
+        }
+        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (event.action == android.view.MotionEvent.ACTION_UP) {
+                val pad = 12 * resources.displayMetrics.density
+                val fraction = ((event.x - pad) / (width - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                select(kotlin.math.round(fraction * (points.size - 1).coerceAtLeast(0)).toInt()); performClick()
+            }
+            return true
+        }
+        override fun performClick(): Boolean { super.performClick(); return true }
+    }
+    init {
+        orientation = VERTICAL
+        addView(label); addView(detail)
+        plot.contentDescription = "Recorded history line chart. Use previous and next buttons to inspect observations."
+        addView(plot, LayoutParams(-1, (140 * resources.displayMetrics.density).toInt()))
+        val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
+        for ((name, offset) in listOf("‹ Previous" to -1, "Next ›" to 1)) {
+            buttons.addView(TextView(context).apply {
+                text = name; gravity = Gravity.CENTER; textSize = 14f; setTextColor(accent)
+                minHeight = (44 * resources.displayMetrics.density).toInt()
+                isFocusable = true; isClickable = true; setOnClickListener { select(selected + offset) }
+            }, LayoutParams(0, -2, 1f))
+        }
+        addView(buttons)
+        select(selected)
+    }
+    fun select(index: Int) {
+        if (index !in points.indices) return
+        selected = index
+        label.text = points[index].formatted
+        detail.text = points[index].label + " · " + points[index].detail
+        plot.invalidate()
+    }
+}

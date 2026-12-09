@@ -93,7 +93,7 @@ object SotWidgetRenderer {
             }
             views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, timeSize)
             views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, minOf(16f, timeSize))
-            val progress = if (hasAccess) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
+            val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
             if (kind == Kind.COMPACT) {
                 val showGoal = spacious && WidgetPreferences.showRing(context, id)
                 val showBattery = spacious && WidgetPreferences.showBattery(context, id)
@@ -103,7 +103,7 @@ object SotWidgetRenderer {
                     views.setImageViewBitmap(R.id.snapshot_goal_ring, ringBitmap(accent, progress, theme))
                     views.setTextViewText(R.id.snapshot_goal_value, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.snapshot_goal_value, colors.primary)
-                    views.setContentDescription(R.id.snapshot_goal, "Daily eight-hour goal")
+                    views.setContentDescription(R.id.snapshot_goal, "Daily screen-time goal")
                 }
                 views.setTextViewText(R.id.snapshot_battery, if (battery.level in 0..100) "${battery.level}%" else "—")
                 views.setTextColor(R.id.snapshot_battery, accent)
@@ -118,7 +118,7 @@ object SotWidgetRenderer {
                     views.setTextViewText(R.id.widget_ring_center, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
-                    views.setTextViewText(R.id.widget_goal_label, "of 8h daily goal")
+                    views.setTextViewText(R.id.widget_goal_label, "of " + WidgetPreferences.goalLabel(context) + " daily goal")
                     val showBattery = (ringExpanded || ringWide) && WidgetPreferences.showBattery(context, id)
                     views.setViewVisibility(R.id.ring_battery, if (showBattery) View.VISIBLE else View.GONE)
                     views.setTextViewText(R.id.ring_battery, if (battery.level in 0..100) "Battery  ${battery.level}%" else "Battery  —")

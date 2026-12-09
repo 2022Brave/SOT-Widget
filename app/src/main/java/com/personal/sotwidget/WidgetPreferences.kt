@@ -27,6 +27,12 @@ object WidgetPreferences {
     const val SINCE_MIDNIGHT = 0
     const val SINCE_RESTART = 1
     const val SINCE_FULL_CHARGE = 2
+    fun goalMinutes(context: Context) = prefs(context).getInt("daily_goal_minutes", 480).coerceIn(15, 1440)
+    fun goalMillis(context: Context) = goalMinutes(context) * 60_000L
+    fun goalLabel(context: Context) = SotCalculator.formattedTime(goalMillis(context))
+    fun setGoalMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt("daily_goal_minutes", minutes.coerceIn(15, 1440)).apply()
+    }
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private fun widgetModeKey(widgetId: Int) = "widget_tracking_mode_$widgetId"
     private fun widgetOpacityKey(widgetId: Int) = "widget_opacity_$widgetId"

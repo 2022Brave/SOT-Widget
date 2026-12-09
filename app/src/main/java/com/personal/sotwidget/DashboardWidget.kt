@@ -67,12 +67,12 @@ object DashboardWidget {
         text(R.id.time_placeholder, if (!hasAccess) "Grant access" else "No charge data")
         val showBattery = WidgetPreferences.showBattery(context, id)
         val showGoal = WidgetPreferences.showRing(context, id)
-        val progress = if (hasAccess) (today / 28_800_000f).coerceIn(0f, 1f) else 0f
+        val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
         text(R.id.dashboard_battery_label, if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
         v.setViewVisibility(R.id.dashboard_goal, if (showGoal) View.VISIBLE else View.GONE)
-        text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of 8h goal" else "Goal unavailable", colors.secondary)
+        text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
         v.setImageViewBitmap(R.id.dashboard_goal_bar, bars(listOf(progress), accent, colors.border, 320, 12))
         activity(R.id.widget_root, 0)
         activity(R.id.dashboard_battery, 3)
