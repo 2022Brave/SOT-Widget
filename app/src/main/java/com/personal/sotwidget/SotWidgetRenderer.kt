@@ -28,9 +28,9 @@ object SotWidgetRenderer {
         ids.forEach { id ->
             try {
             val theme = WidgetPreferences.theme(context, id)
-            val accent = accentColor(WidgetPreferences.accent(context, id))
+            val accent = SotTheme.readableAccent(theme, WidgetPreferences.accent(context, id))
             val corner = WidgetPreferences.corner(context, id)
-            val colors = palette(theme, accent)
+            val colors = SotTheme.colors(theme)
             val mode = WidgetPreferences.trackingMode(context, id)
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
             val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
@@ -49,10 +49,10 @@ object SotWidgetRenderer {
             // Use only documented RemoteViews ImageView operations here. Reflective
             // View.setAlpha / View.setBackgroundResource calls can fail while the
             // launcher applies the remote layout and cause "Couldn't add widget".
-            views.setImageViewResource(R.id.widget_background, backgroundFor(theme, corner, kind))
+            views.setImageViewResource(R.id.widget_background, SotTheme.widgetBackground(theme, if (kind == Kind.COMPACT) WidgetPreferences.CORNER_PILL else corner))
             views.setInt(R.id.widget_background, "setImageAlpha",
                 (WidgetPreferences.opacity(context, id) * 255 / 100).coerceIn(0, 255))
-            views.setTextColor(R.id.period_label, colors.accent)
+            views.setTextColor(R.id.period_label, accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
             if (!hasAccess || missingCharge) {
@@ -100,10 +100,10 @@ object SotWidgetRenderer {
                 views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact || wide) 21f else 27f)
                 views.setTextColor(R.id.widget_title, colors.primary)
                 views.setTextColor(R.id.widget_timer_caption, colors.secondary)
-                views.setTextColor(R.id.widget_status, Color.rgb(34, 197, 94))
+                views.setTextColor(R.id.widget_status, if (theme == WidgetPreferences.LIGHT) 0xFF087A54.toInt() else 0xFF86EFAC.toInt())
                 views.setTextColor(R.id.today_metric, colors.secondary)
                 views.setTextColor(R.id.period_metric, colors.secondary)
-                views.setTextColor(R.id.battery_summary, colors.accent)
+                views.setTextColor(R.id.battery_summary, accent)
                 views.setTextColor(R.id.battery_detail, colors.secondary)
                 views.setTextColor(R.id.battery_extra, colors.secondary)
                 // Keep pill surfaces defined in XML; do not mutate view backgrounds
@@ -145,7 +145,7 @@ object SotWidgetRenderer {
             }
             val progress = if (hasAccess) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
-                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(colors.accent, progress, theme))
+                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
                 views.setContentDescription(R.id.widget_ring, if (hasAccess) "Daily screen-time goal: ${(progress * 100).toInt()} percent" else "Daily screen-time goal: usage access needed")
                 if (kind == Kind.RING) {
                     val showRing = WidgetPreferences.showRing(context, id)
@@ -196,47 +196,6 @@ object SotWidgetRenderer {
                 }
             }
         }
-    }
-    private data class Palette(val accent: Int, val primary: Int, val secondary: Int)
-    private fun palette(theme: Int, accent: Int) = when (theme) {
-        WidgetPreferences.LIGHT -> Palette(when (accent) {
-            Color.rgb(52, 211, 153) -> 0xFF087A54.toInt()
-            Color.rgb(167, 139, 250) -> 0xFF6546BC.toInt()
-            Color.rgb(251, 191, 36) -> 0xFF895900.toInt()
-            else -> 0xFF006B80.toInt()
-        }, Color.rgb(15, 23, 42), Color.rgb(71, 85, 105))
-        WidgetPreferences.LIQUID_GLASS -> Palette(accent, Color.WHITE, Color.rgb(235, 242, 248))
-        else -> Palette(accent, Color.WHITE, Color.rgb(170, 180, 190))
-    }
-    private fun backgroundFor(theme: Int, corner: Int, kind: Kind): Int {
-        if (kind == Kind.COMPACT) return when (theme) {
-            WidgetPreferences.LIGHT -> R.drawable.bg_widget_light_pill
-            WidgetPreferences.LIQUID_GLASS -> R.drawable.bg_widget_liquid_glass_pill
-            else -> R.drawable.bg_widget_amoled_pill
-        }
-        return when (theme) {
-            WidgetPreferences.LIGHT -> when (corner) {
-                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_light_soft
-                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_light_pill
-                else -> R.drawable.bg_widget_light_rounded
-            }
-            WidgetPreferences.LIQUID_GLASS -> when (corner) {
-                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_liquid_glass_soft
-                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_liquid_glass_pill
-                else -> R.drawable.bg_widget_liquid_glass_rounded
-            }
-            else -> when (corner) {
-                WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
-                WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_amoled_pill
-                else -> R.drawable.bg_widget_amoled_rounded
-            }
-        }
-    }
-    private fun accentColor(choice: Int) = when (choice) {
-        WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
-        WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
-        WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
-        else -> Color.rgb(0, 217, 245)
     }
     private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
         val size = 256

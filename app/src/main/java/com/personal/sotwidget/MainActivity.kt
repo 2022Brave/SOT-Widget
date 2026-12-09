@@ -146,12 +146,12 @@ class MainActivity : Activity() {
     }
 
     private fun showTab() {
-        root.setBackgroundColor(if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK)
+        root.setBackgroundColor(themeColors().canvas)
         headline.text = listOf("Your screen time", "Your app usage", "Charging insights", "Battery health", "Make it yours")[tab]
         headline.setTextColor(primary())
         eyebrow.setTextColor(readableAccent())
         status.setTextColor(muted())
-        window.statusBarColor = if (isLight()) Color.rgb(245, 247, 250) else Color.BLACK
+        window.statusBarColor = themeColors().canvas
         window.navigationBarColor = window.statusBarColor
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = isLight()
@@ -455,7 +455,7 @@ class MainActivity : Activity() {
 
         val appearance = settingsSection("APP & WIDGET APPEARANCE", false) { body ->
             body.addView(text("GLOBAL DEFAULTS", 10, muted(), true).apply { setPadding(dp(4), 0, 0, dp(5)) })
-            listOf("Obsidian AMOLED" to WidgetPreferences.AMOLED, "Light" to WidgetPreferences.LIGHT, "Liquid Glass" to WidgetPreferences.LIQUID_GLASS).forEach {
+            SotTheme.choices.forEach {
                 settingChoice(body, it.first, WidgetPreferences.theme(this) == it.second) {
                     WidgetPreferences.setTheme(this, it.second); WidgetUpdater.refresh(this); showTab()
                 }
@@ -970,7 +970,10 @@ class MainActivity : Activity() {
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF202E3C.toInt(), 0xFF0D141D.toInt())
             ).apply { cornerRadius = dp(21).toFloat(); setStroke(dp(1), 0x66FFFFFF) }
-        } else shape(panel(), 21, border())
+        } else if (WidgetPreferences.theme(this@MainActivity) == WidgetPreferences.LUMINOUS) {
+            android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF25203C.toInt(), panel())).apply { cornerRadius = dp(21).toFloat(); setStroke(dp(1), border()) }
+        } else shape(panel(), if (WidgetPreferences.theme(this@MainActivity) == WidgetPreferences.NEO_PIXEL) 12 else 21, border())
     }
     private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
         text = value; textSize = size.toFloat(); includeFontPadding = false
@@ -993,26 +996,17 @@ class MainActivity : Activity() {
         android.content.res.ColorStateList.valueOf(if (isLight()) 0x22000000 else 0x33FFFFFF),
         shape(color, radius, stroke), null
     )
-    private fun readableAccent(): Int = if (isLight()) when (WidgetPreferences.accent(this)) {
-        WidgetPreferences.ACCENT_EMERALD -> 0xFF087A54.toInt()
-        WidgetPreferences.ACCENT_VIOLET -> 0xFF6546BC.toInt()
-        WidgetPreferences.ACCENT_AMBER -> 0xFF895900.toInt()
-        else -> 0xFF006B80.toInt()
-    } else accent()
+    private fun readableAccent(): Int = SotTheme.readableAccent(WidgetPreferences.theme(this), WidgetPreferences.accent(this))
     private fun params(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply {
         topMargin = dp(top); bottomMargin = dp(bottom)
     }
     private fun isLight() = WidgetPreferences.theme(this) == WidgetPreferences.LIGHT
-    private fun panel() = if (isLight()) Color.WHITE else Color.rgb(12, 16, 22)
-    private fun border() = if (isLight()) Color.rgb(222, 228, 235) else Color.rgb(34, 42, 52)
-    private fun primary() = if (isLight()) Color.rgb(15, 23, 42) else Color.WHITE
-    private fun muted() = if (isLight()) Color.rgb(92, 105, 120) else Color.rgb(143, 155, 168)
-    private fun accent() = when (WidgetPreferences.accent(this)) {
-        WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
-        WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
-        WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
-        else -> Color.rgb(0, 217, 245)
-    }
+    private fun themeColors() = SotTheme.colors(WidgetPreferences.theme(this))
+    private fun panel() = themeColors().panel
+    private fun border() = themeColors().border
+    private fun primary() = themeColors().primary
+    private fun muted() = themeColors().secondary
+    private fun accent() = SotTheme.accent(WidgetPreferences.accent(this))
     private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
     private fun duration(ms: Long): String {
         val s = (ms / 1000L).coerceAtLeast(0L)

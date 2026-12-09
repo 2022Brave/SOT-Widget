@@ -30,6 +30,7 @@ class WidgetConfigActivity : Activity() {
     private lateinit var showRingToggle: CheckBox
     private lateinit var previewCard: LinearLayout
     private lateinit var previewTime: TextView
+    private var compactPreview = false
     private lateinit var previewLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,6 +44,7 @@ class WidgetConfigActivity : Activity() {
             return
         }
 
+        compactPreview = provider.className == SotCompactWidgetProvider::class.java.name
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(24))
@@ -84,11 +86,17 @@ class WidgetConfigActivity : Activity() {
             text = "05:42:18"
             textSize = 27f
             setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
             setPadding(0, dp(5), 0, 0)
         }
         previewCard.addView(previewLabel)
         previewCard.addView(previewTime)
+        root.addView(TextView(this).apply {
+            text = "STYLE PREVIEW · SAMPLE TIME"
+            textSize = 10f
+            setTextColor(Color.rgb(145, 157, 170))
+        }, params(0, 6))
         root.addView(previewCard, params(0, 14))
 
         modeGroup = makeRadioGroup(
@@ -101,11 +109,7 @@ class WidgetConfigActivity : Activity() {
         )
         root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
 
-        themeGroup = addChoiceGroup("WIDGET THEME", listOf(
-            "AMOLED dark" to WidgetPreferences.AMOLED,
-            "Light" to WidgetPreferences.LIGHT,
-            "Liquid Glass" to WidgetPreferences.LIQUID_GLASS
-        ), WidgetPreferences.theme(this, widgetId), root)
+        themeGroup = addChoiceGroup("WIDGET THEME", SotTheme.choices, WidgetPreferences.theme(this, widgetId), root)
         accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
             "Electric cyan" to WidgetPreferences.ACCENT_CYAN,
             "Emerald" to WidgetPreferences.ACCENT_EMERALD,
@@ -272,30 +276,13 @@ class WidgetConfigActivity : Activity() {
     private fun renderPreview() {
         if (!::previewCard.isInitialized || !::opacitySlider.isInitialized) return
         val theme = selected(themeGroup, WidgetPreferences.AMOLED)
-        val accent = when (selected(accentGroup, WidgetPreferences.ACCENT_CYAN)) {
-            WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
-            WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
-            WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
-            else -> Color.rgb(0, 217, 245)
-        }
-        val corner = when (selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)) {
-            WidgetPreferences.CORNER_SOFT -> dp(12).toFloat()
-            WidgetPreferences.CORNER_PILL -> dp(40).toFloat()
-            else -> dp(20).toFloat()
-        }
-        val surface = when (theme) {
-            WidgetPreferences.LIGHT -> Color.rgb(239, 244, 249)
-            WidgetPreferences.LIQUID_GLASS -> Color.rgb(29, 42, 56)
-            else -> Color.rgb(5, 9, 14)
-        }
-        previewCard.background = GradientDrawable().apply {
-            setColor(surface)
-            cornerRadius = corner
-            setStroke(dp(1), accent)
+        val accent = SotTheme.readableAccent(theme, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
+        val corner = if (compactPreview) WidgetPreferences.CORNER_PILL else selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)
+        previewCard.background = getDrawable(SotTheme.widgetBackground(theme, corner))?.mutate()?.apply {
             alpha = (opacitySlider.progress + 35) * 255 / 100
         }
         previewLabel.setTextColor(accent)
-        previewTime.setTextColor(if (theme == WidgetPreferences.LIGHT) Color.rgb(15, 23, 42) else Color.WHITE)
+        previewTime.setTextColor(SotTheme.colors(theme).primary)
         previewLabel.text = when (selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)) {
             WidgetPreferences.SINCE_RESTART -> "SINCE PHONE RESTART"
             WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
