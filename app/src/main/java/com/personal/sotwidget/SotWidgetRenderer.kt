@@ -6,16 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.SweepGradient
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
-import java.util.Locale
 
 object SotWidgetRenderer {
     enum class Kind { COMPACT, RING, CARD }
@@ -43,8 +40,8 @@ object SotWidgetRenderer {
             val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
             val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
             val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-            val widthDp = maxOf(minWidth, maxWidth)
-            val heightDp = maxOf(minHeight, maxHeight)
+            val widthDp = if (minWidth > 0) minWidth else maxWidth
+            val heightDp = if (minHeight > 0) minHeight else maxHeight
             fun createViews(widthDp: Int, heightDp: Int): RemoteViews {
             if (kind == Kind.CARD) {
                 val tier = DashboardWidget.tier(widthDp, heightDp)
@@ -53,7 +50,7 @@ object SotWidgetRenderer {
                     if (tier == DashboardWidget.Tier.EXPANDED) week else emptyList(),
                     if (tier == DashboardWidget.Tier.EXPANDED) apps else emptyList())
             }
-            val spacious = widthDp >= 200
+            val spacious = widthDp >= 240 && heightDp >= 46
             val ringWide = kind == Kind.RING && widthDp >= 220 && heightDp in 1..155
             val ringExpanded = kind == Kind.RING && widthDp >= 180 && heightDp >= 185
             val selectedLayout = if (ringWide) R.layout.widget_sot_ring_wide else layout
@@ -90,8 +87,8 @@ object SotWidgetRenderer {
             val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.period_label, cyclePending)
             val timeSize = when (kind) {
-                Kind.COMPACT -> if (spacious) 28f else if (widthDp in 1..135) 18f else 22f
-                Kind.RING -> if (ringWide || ringExpanded) 30f else 22f
+                Kind.COMPACT -> if (spacious && widthDp >= 290) 28f else if (widthDp in 1..135) 18f else 22f
+                Kind.RING -> if (ringWide && widthDp < 280) 22f else if (ringWide || ringExpanded) 30f else 22f
                 else -> 24f
             }
             views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, timeSize)
@@ -191,13 +188,5 @@ object SotWidgetRenderer {
         canvas.drawArc(bounds, 0f, 360f, false, track)
         if (progress > 0f) canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
         return bitmap
-    }
-    private fun blend(a: Int, b: Int, amount: Float): Int {
-        val t = amount.coerceIn(0f, 1f)
-        return Color.rgb(
-            (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
-            (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
-        )
     }
 }
