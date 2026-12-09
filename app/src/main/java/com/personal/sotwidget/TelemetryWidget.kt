@@ -169,13 +169,17 @@ abstract class BaseTelemetryWidgetProvider : AppWidgetProvider() {
         appWidgetIds.forEach { WidgetPreferences.clearWidget(context, it) }
     }
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val owned = ids.filter { manager.getAppWidgetInfo(it)?.provider == ComponentName(context, javaClass) }.toIntArray()
+        if (owned.isEmpty()) return
         WidgetUpdater.schedule(context)
-        TelemetryWidget.update(context, manager, ids, kind)
+        TelemetryWidget.update(context, manager, owned, kind)
     }
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+        if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context, javaClass)) return
         TelemetryWidget.update(context, manager, intArrayOf(id), kind)
     }
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.component != null && intent.component != ComponentName(context, javaClass)) return
         super.onReceive(context, intent)
         if (intent.action == BaseSotWidgetProvider.ACTION_REFRESH) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)

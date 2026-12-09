@@ -2,6 +2,7 @@ package com.personal.sotwidget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 
@@ -18,42 +19,30 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val owned = ids.filter { manager.getAppWidgetInfo(it)?.provider == ComponentName(context, javaClass) }.toIntArray()
+        if (owned.isEmpty()) return
         WidgetUpdater.schedule(context)
-        SotWidgetRenderer.update(context, manager, ids, layoutRes, widgetKind)
+        SotWidgetRenderer.update(context, manager, owned, layoutRes, widgetKind)
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
         super.onAppWidgetOptionsChanged(context, manager, id, options)
+        if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context, javaClass)) return
         SotWidgetRenderer.update(context, manager, intArrayOf(id), layoutRes, widgetKind)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.component != null && intent.component != ComponentName(context, javaClass)) return
         super.onReceive(context, intent)
         when (intent.action) {
             ACTION_CYCLE_MODE -> {
                 val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                val manager = AppWidgetManager.getInstance(context)
+                if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+                    manager.getAppWidgetInfo(widgetId)?.provider == ComponentName(context, javaClass)) {
                     val next = (WidgetPreferences.trackingMode(context, widgetId) + 1) % 3
                     WidgetPreferences.setTrackingMode(context, widgetId, next)
-                    val manager = AppWidgetManager.getInstance(context)
-                    val provider = when (this) {
-                        is SotCardWidgetProvider -> SotCardWidgetProvider::class.java
-                        is SotRingWidgetProvider -> SotRingWidgetProvider::class.java
-                        else -> SotCompactWidgetProvider::class.java
-                    }
-                    val kind = when (this) {
-                        is SotCardWidgetProvider -> SotWidgetRenderer.Kind.CARD
-                        is SotRingWidgetProvider -> SotWidgetRenderer.Kind.RING
-                        else -> SotWidgetRenderer.Kind.COMPACT
-                    }
-                    val layout = when (kind) {
-                        SotWidgetRenderer.Kind.CARD -> R.layout.widget_sot_card
-                        SotWidgetRenderer.Kind.RING -> R.layout.widget_sot_ring
-                        SotWidgetRenderer.Kind.COMPACT -> R.layout.widget_sot_compact
-                    }
-                    SotWidgetRenderer.update(context, manager, intArrayOf(widgetId), layout, kind)
-                } else {
-                    WidgetUpdater.refresh(context)
+                    SotWidgetRenderer.update(context, manager, intArrayOf(widgetId), layoutRes, widgetKind)
                 }
             }
             ACTION_SET_MODE, ACTION_REFRESH -> {
