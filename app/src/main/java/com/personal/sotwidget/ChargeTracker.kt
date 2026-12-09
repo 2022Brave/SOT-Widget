@@ -109,7 +109,7 @@ object ChargeTracker {
         val old = try { JSONArray(p.getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
         val updated = JSONArray()
         updated.put(session)
-        for (i in 0 until old.length().coerceAtMost(29)) {
+        for (i in 0 until old.length().coerceAtMost(299)) {
             val item = old.optJSONObject(i)
             if (item != null) updated.put(item)
         }

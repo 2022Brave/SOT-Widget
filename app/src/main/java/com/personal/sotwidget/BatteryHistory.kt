@@ -13,7 +13,9 @@ data class BatteryHistorySample(
     val currentMa: Float,
     val powerW: Float,
     val plugged: Boolean,
-    val source: String
+    val source: String,
+    val currentAvailable: Boolean = false,
+    val activelyCharging: Boolean = false
 )
 
 object BatteryHistory {
@@ -24,8 +26,8 @@ object BatteryHistory {
     private const val KEY_LAST_TEMPERATURE = "last_temperature"
     private const val KEY_LAST_PLUGGED = "last_plugged"
     private const val SAMPLE_INTERVAL_MS = 15L * 60L * 1000L
-    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1000L
-    private const val MAX_SAMPLES = 800
+    private const val RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    private const val MAX_SAMPLES = 6000
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -44,9 +46,11 @@ object BatteryHistory {
             abs(lastLevel - snapshot.level) >= 1 ||
             (lastTemperature >= 0f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
         // This fast path runs on the live one-second tracker tick. Avoid parsing the
-        // stored seven-day JSON history unless a sample is actually due.
+        // stored history unless a sample is actually due.
         if (lastTime > 0L && now - lastTime < SAMPLE_INTERVAL_MS && !meaningfulChange) return
 
+        // Limit high-frequency level/temperature changes; preserve plug transitions.
+        if (lastTime > 0L && now - lastTime in 0L..299_999L && lastPlugged == plugged) return
         val stored = parse(p.getString(KEY_SAMPLES, "[]"))
         val sample = BatteryHistorySample(
             timestamp = now,
@@ -56,7 +60,9 @@ object BatteryHistory {
             currentMa = snapshot.currentMa,
             powerW = snapshot.powerW,
             plugged = plugged,
-            source = snapshot.source
+            source = snapshot.source,
+            currentAvailable = snapshot.currentUa != -1 && snapshot.voltageMv > 0,
+            activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
         )
         val cutoff = now - RETENTION_MS
         val retained = (stored.filter { it.timestamp >= cutoff } + sample)
@@ -73,6 +79,8 @@ object BatteryHistory {
                 put("power", item.powerW.toDouble())
                 put("plugged", item.plugged)
                 put("source", item.source)
+                put("currentAvailable", item.currentAvailable)
+                put("activelyCharging", item.activelyCharging)
             })
         }
         p.edit()
@@ -91,6 +99,9 @@ object BatteryHistory {
             .sortedBy { it.timestamp }
     }
 
+    fun samplesBetween(context: Context, start: Long, end: Long): List<BatteryHistorySample> =
+        parse(prefs(context).getString(KEY_SAMPLES, "[]")).filter { it.timestamp >= start && it.timestamp < end }.sortedBy { it.timestamp }
+
     private fun parse(raw: String?): List<BatteryHistorySample> {
         val array = try { JSONArray(raw ?: "[]") } catch (_: Exception) { JSONArray() }
         return (0 until array.length()).mapNotNull { index ->
@@ -106,7 +117,9 @@ object BatteryHistory {
                 currentMa = item.optDouble("current", 0.0).toFloat(),
                 powerW = item.optDouble("power", 0.0).toFloat(),
                 plugged = item.optBoolean("plugged", false),
-                source = item.optString("source", "Unknown")
+                source = item.optString("source", "Unknown"),
+                currentAvailable = item.optBoolean("currentAvailable", false),
+                activelyCharging = item.optBoolean("activelyCharging", false)
             )
         }
     }
