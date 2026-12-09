@@ -30,17 +30,32 @@ class WidgetConfigActivity : Activity() {
     private lateinit var showRingToggle: CheckBox
     private lateinit var previewCard: LinearLayout
     private lateinit var previewTime: TextView
+    private var compactPreview = false
+
+    override fun onResume() {
+        super.onResume()
+        DisplayRefreshPolicy.apply(this)
+    }
+
+    override fun onPause() {
+        DisplayRefreshPolicy.clear(this)
+        super.onPause()
+    }
     private lateinit var previewLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            setResult(RESULT_CANCELED)
+        val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+        setResult(RESULT_CANCELED, result)
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        if (provider == null || provider.packageName != packageName) {
             finish()
             return
         }
 
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        compactPreview = provider.className == SotCompactWidgetProvider::class.java.name
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(24))
@@ -82,11 +97,17 @@ class WidgetConfigActivity : Activity() {
             text = "05:42:18"
             textSize = 27f
             setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
             setPadding(0, dp(5), 0, 0)
         }
         previewCard.addView(previewLabel)
         previewCard.addView(previewTime)
+        root.addView(TextView(this).apply {
+            text = "STYLE PREVIEW · SAMPLE TIME"
+            textSize = 10f
+            setTextColor(Color.rgb(145, 157, 170))
+        }, params(0, 6))
         root.addView(previewCard, params(0, 14))
 
         modeGroup = makeRadioGroup(
@@ -99,11 +120,7 @@ class WidgetConfigActivity : Activity() {
         )
         root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
 
-        themeGroup = addChoiceGroup("WIDGET THEME", listOf(
-            "AMOLED dark" to WidgetPreferences.AMOLED,
-            "Light" to WidgetPreferences.LIGHT,
-            "Liquid Glass" to WidgetPreferences.LIQUID_GLASS
-        ), WidgetPreferences.theme(this, widgetId), root)
+        themeGroup = addChoiceGroup("WIDGET THEME", SotTheme.choices, WidgetPreferences.theme(this, widgetId), root)
         accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
             "Electric cyan" to WidgetPreferences.ACCENT_CYAN,
             "Emerald" to WidgetPreferences.ACCENT_EMERALD,
@@ -194,7 +211,13 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
-                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                // Configuration is responsible for the first update. Reuse the bound provider's
+                // update path so Save never queries usage history or refreshes sibling widgets.
+                sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                    component = provider
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widgetId))
+                })
+                setResult(RESULT_OK, result)
                 finish()
             }
         }
@@ -204,6 +227,12 @@ class WidgetConfigActivity : Activity() {
             isFillViewport = true
             clipToPadding = false
             addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
         setContentView(scroll)
     }
@@ -264,30 +293,13 @@ class WidgetConfigActivity : Activity() {
     private fun renderPreview() {
         if (!::previewCard.isInitialized || !::opacitySlider.isInitialized) return
         val theme = selected(themeGroup, WidgetPreferences.AMOLED)
-        val accent = when (selected(accentGroup, WidgetPreferences.ACCENT_CYAN)) {
-            WidgetPreferences.ACCENT_EMERALD -> Color.rgb(52, 211, 153)
-            WidgetPreferences.ACCENT_VIOLET -> Color.rgb(167, 139, 250)
-            WidgetPreferences.ACCENT_AMBER -> Color.rgb(251, 191, 36)
-            else -> Color.rgb(0, 217, 245)
-        }
-        val corner = when (selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)) {
-            WidgetPreferences.CORNER_SOFT -> dp(12).toFloat()
-            WidgetPreferences.CORNER_PILL -> dp(40).toFloat()
-            else -> dp(20).toFloat()
-        }
-        val surface = when (theme) {
-            WidgetPreferences.LIGHT -> Color.rgb(239, 244, 249)
-            WidgetPreferences.LIQUID_GLASS -> Color.rgb(29, 42, 56)
-            else -> Color.rgb(5, 9, 14)
-        }
-        previewCard.background = GradientDrawable().apply {
-            setColor(surface)
-            cornerRadius = corner
-            setStroke(dp(1), accent)
+        val accent = SotTheme.readableAccent(theme, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
+        val corner = if (compactPreview) WidgetPreferences.CORNER_PILL else selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)
+        previewCard.background = getDrawable(SotTheme.widgetBackground(theme, corner))?.mutate()?.apply {
             alpha = (opacitySlider.progress + 35) * 255 / 100
         }
         previewLabel.setTextColor(accent)
-        previewTime.setTextColor(if (theme == WidgetPreferences.LIGHT) Color.rgb(15, 23, 42) else Color.WHITE)
+        previewTime.setTextColor(SotTheme.colors(theme).primary)
         previewLabel.text = when (selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)) {
             WidgetPreferences.SINCE_RESTART -> "SINCE PHONE RESTART"
             WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"

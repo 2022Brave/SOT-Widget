@@ -15,6 +15,8 @@ object WidgetPreferences {
     const val AMOLED = 0
     const val LIGHT = 1
     const val LIQUID_GLASS = 2
+    const val NEO_PIXEL = 3
+    const val LUMINOUS = 4
     const val ACCENT_CYAN = 0
     const val ACCENT_EMERALD = 1
     const val ACCENT_VIOLET = 2
@@ -45,10 +47,10 @@ object WidgetPreferences {
     }
     fun theme(context: Context, widgetId: Int): Int =
         prefs(context).getInt(widgetThemeKey(widgetId), -1).let {
-            if (it in AMOLED..LIQUID_GLASS) it else theme(context)
+            if (it in AMOLED..LUMINOUS) it else theme(context)
         }
     fun setTheme(context: Context, widgetId: Int, value: Int) {
-        prefs(context).edit().putInt(widgetThemeKey(widgetId), value.coerceIn(AMOLED, LIQUID_GLASS)).apply()
+        prefs(context).edit().putInt(widgetThemeKey(widgetId), value.coerceIn(AMOLED, LUMINOUS)).apply()
     }
     fun accent(context: Context, widgetId: Int): Int =
         prefs(context).getInt(widgetAccentKey(widgetId), -1).let {
@@ -81,8 +83,8 @@ object WidgetPreferences {
             .remove(widgetCornerKey(widgetId)).remove(widgetShowBatteryKey(widgetId))
             .remove(widgetShowRingKey(widgetId)).apply()
     }
-    fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LIQUID_GLASS)
-    fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LIQUID_GLASS)).apply() }
+    fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
+    fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LUMINOUS)).apply() }
     fun accent(context: Context) = prefs(context).getInt(KEY_ACCENT, ACCENT_CYAN).coerceIn(ACCENT_CYAN, ACCENT_AMBER)
     fun setAccent(context: Context, value: Int) { prefs(context).edit().putInt(KEY_ACCENT, value.coerceIn(ACCENT_CYAN, ACCENT_AMBER)).apply() }
     fun corner(context: Context) = prefs(context).getInt(KEY_CORNER, CORNER_ROUNDED).coerceIn(CORNER_SOFT, CORNER_PILL)

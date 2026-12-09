@@ -16,7 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -61,7 +61,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_widget_pill_amoled"
-                                        android:text="● ACTIVE"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="● ACTIVE"
                 android:textColor="#22C55E"
                 android:textSize="8sp"
                 android:textStyle="bold" />
@@ -82,7 +84,8 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="TOTAL SCREEN-ON TIME"
+                    android:id="@+id/widget_timer_caption"
+                    android:text="SCREEN-ON TIME"
                     android:textColor="#82909E"
                     android:textSize="8sp"
                     android:textStyle="bold"
@@ -91,7 +94,8 @@
                     android:id="@+id/time_value"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:format="%s"
                     android:includeFontPadding="false"
                     android:text="00:00:00"
@@ -102,7 +106,8 @@
                     android:id="@+id/time_placeholder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:text="—"
                     android:textColor="#FFFFFF"
@@ -170,9 +175,9 @@
             </LinearLayout>
             <ImageView
                 android:id="@+id/widget_ring"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
-                android:layout_marginStart="10dp"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_marginStart="8dp"
                 android:contentDescription="Progress towards the eight-hour daily screen-time goal"
                 android:scaleType="fitCenter" />
         </LinearLayout>
@@ -184,21 +189,23 @@
             <TextView
                 android:id="@+id/widget_cycle"
                 android:layout_width="wrap_content"
-                android:layout_height="26dp"
+                android:layout_height="28dp"
+                android:paddingHorizontal="10dp"
                 android:background="@drawable/bg_widget_pill_amoled"
                 android:gravity="center"
-                            android:text="PERIOD ↻"
+                android:text="Period ↻"
                 android:textColor="#D8E0E8"
                 android:textSize="8sp"
                 android:textStyle="bold" />
             <TextView
                 android:id="@+id/widget_refresh"
                 android:layout_width="wrap_content"
-                android:layout_height="26dp"
+                android:layout_height="28dp"
+                android:paddingHorizontal="10dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_widget_pill_amoled"
                 android:gravity="center"
-                            android:text="REFRESH ↻"
+                android:text="Refresh ↻"
                 android:textColor="#D8E0E8"
                 android:textSize="8sp"
                 android:textStyle="bold" />

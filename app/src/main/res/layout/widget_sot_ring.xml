@@ -21,6 +21,7 @@
 
 
         <FrameLayout
+            android:id="@+id/widget_ring_container"
             android:layout_width="78dp"
             android:layout_height="78dp">
 
@@ -36,9 +37,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:text="8H"
+                android:text="—"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
@@ -47,25 +48,27 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:format="%s"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="00:00:00"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/time_placeholder"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="—"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -79,7 +82,7 @@
             android:paddingTop="3dp"
             android:text="TODAY · 8H GOAL"
             android:textColor="#00D9F5"
-            android:textSize="8sp"
+            android:textSize="9sp"
             android:textStyle="bold" />
 
         <TextView
@@ -87,9 +90,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="SCREEN TIME"
+            android:text="8H DAILY GOAL"
             android:textColor="#8793A1"
-            android:textSize="7sp"
+            android:textSize="9sp"
             android:textStyle="bold" />
     </LinearLayout>
 </FrameLayout>

@@ -7,10 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (for example 2.0.5)"
+        description: "Release or candidate version (for example 2.1.0)"
         required: true
-        default: "2.0.5"
+        default: "2.1.0"
         type: string
+      publish:
+        description: "Publish to GitHub Releases (main branch only; leave unchecked for signed candidate)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -21,11 +26,13 @@ concurrency:
 
 jobs:
   release:
-    name: Build and publish signed APK
+    name: Verify and build signed APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -37,6 +44,31 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+
+      - name: Validate release source and mode
+        id: mode
+        env:
+          REQUEST_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          PUBLISH=false
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+              echo "::error::Release tags must point to a commit included in main."
+              exit 1
+            }
+            PUBLISH=true
+          elif [ "$REQUEST_PUBLISH" = "true" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Production publication is only permitted from main."
+              exit 1
+            fi
+            PUBLISH=true
+          fi
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+      - name: Test before signing
+        run: gradle testDebugUnitTest --info
 
       - name: Validate and prepare release signing key
         env:
@@ -65,6 +97,7 @@ jobs:
         id: version
         env:
           REQUESTED_VERSION: ${{ github.event.inputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
@@ -72,7 +105,7 @@ jobs:
           else
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           fi
-          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]; then
             echo "::error::Version must use MAJOR.MINOR.PATCH (for example 2.0.5)."
             exit 1
           fi
@@ -80,6 +113,30 @@ jobs:
             echo "::error::v2.0.4 is a quarantined release and must not be overwritten."
             exit 1
           fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION_NAME"
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          BASELINE_JSON="$RUNNER_TEMP/latest-production.json"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o "$BASELINE_JSON"
+          BASELINE_VERSION="$(jq -er '.tag_name | sub("^v"; "")' "$BASELINE_JSON")"
+          if [[ ! "$BASELINE_VERSION" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]; then
+            echo "::error::Latest release has an invalid version tag."
+            exit 1
+          fi
+          IFS='.' read -r OLD_MAJOR OLD_MINOR OLD_PATCH <<< "$BASELINE_VERSION"
+          OLD_CODE=$((OLD_MAJOR * 10000 + OLD_MINOR * 100 + OLD_PATCH))
+          if [ "$VERSION_CODE" -le "$OLD_CODE" ]; then
+            echo "::error::New version must be newer than published version $BASELINE_VERSION."
+            exit 1
+          fi
+          STATUS="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION_NAME")"
+          if [ "$STATUS" != "404" ]; then
+            echo "::error::Release already exists or GitHub could not verify its absence (HTTP $STATUS)."
+            exit 1
+          fi
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "BASELINE_VERSION=$BASELINE_VERSION" >> "$GITHUB_ENV"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
@@ -91,9 +148,25 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION_NAME"
-          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           gradle assembleRelease -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE"
+
+      - name: Verify APK package, version and minimum Android API
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          NEW_APK="app/build/outputs/apk/release/app-release.apk"
+          "$AAPT" dump badging "$NEW_APK" > "$RUNNER_TEMP/candidate-badging.txt"
+          python3 - "$RUNNER_TEMP/candidate-badging.txt" "$VERSION_NAME" "$VERSION_CODE" <<'PY'
+          import pathlib, re, sys
+          output = pathlib.Path(sys.argv[1]).read_text()
+          package = re.search(r"(?m)^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", output)
+          sdk = re.search(r"(?m)^sdkVersion:'([^']+)'", output)
+          if not package or package.groups() != ("com.personal.sotwidget", sys.argv[3], sys.argv[2]):
+              raise SystemExit("APK package or version mismatch")
+          if not sdk or sdk.group(1) != "31":
+              raise SystemExit("APK minimum SDK must be Android 12 (API 31)")
+          print("Package, version and minimum SDK verified.")
+          PY
 
       - name: Verify signing certificate matches the existing installed release
         env:
@@ -101,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          OLD_APK="$RUNNER_TEMP/sot-widget-v1.0.0.apk"
+          OLD_APK="$RUNNER_TEMP/sot-widget-previous.apk"
           NEW_APK="app/build/outputs/apk/release/app-release.apk"
           if [ -z "$APK_SIGNER" ] || [ ! -x "$APK_SIGNER" ]; then
             echo "::error::Android apksigner was not found or is not executable."
@@ -111,14 +184,20 @@ jobs:
             echo "::error::Candidate release APK is missing or empty."
             exit 1
           fi
-          OLD_URL="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/2022Brave/SOT-Widget/releases/tags/v1.0.0 | jq -r '.assets[] | select(.name == "app-release.apk") | .browser_download_url' | head -n 1)"
+          OLD_URL="$(jq -er '.assets[] | select(.name == "app-release.apk") | .browser_download_url' "$RUNNER_TEMP/latest-production.json")"
           if [ -z "$OLD_URL" ] || [ "$OLD_URL" = "null" ]; then
-            echo "::error::Could not locate the previously published v1.0.0 APK."
+            echo "::error::Could not locate the previously published APK."
             exit 1
           fi
-          curl -fsSL "$OLD_URL" -o "$OLD_APK"
+          curl -fsSL --retry 3 "$OLD_URL" -o "$OLD_APK"
+          OLD_DIGEST="$(jq -er '.assets[] | select(.name == "app-release.apk") | .digest' "$RUNNER_TEMP/latest-production.json")"
+          if [[ ! "$OLD_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Missing valid digest on existing release."
+            exit 1
+          fi
+          echo "${OLD_DIGEST#sha256:}  $OLD_APK" | sha256sum -c -
           if [ ! -s "$OLD_APK" ]; then
-            echo "::error::Downloaded v1.0.0 APK is missing or empty."
+            echo "::error::Downloaded previous APK is missing or empty."
             exit 1
           fi
           echo "apksigner: $APK_SIGNER"
@@ -130,27 +209,47 @@ jobs:
           import pathlib, re, sys
           def fingerprint(path):
               output = pathlib.Path(path).read_text(errors="replace")
-              matches = re.findall(r"(?im)^.*certificate SHA-256 digest:\s*([0-9a-f:]+)\s*$", output)
+              matches = re.findall(r"(?im)^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?):?[ \t]+certificate SHA-256 digest:[ \t]*([0-9a-f:]+)[ \t]*$", output)
               if not matches:
                   print(f"::error::Could not extract SHA-256 certificate fingerprint from {path}.")
                   print(output)
                   raise SystemExit(2)
-              return matches[0].replace(":", "").lower()
+              digests = {item.replace(":", "").lower() for item in matches}
+              if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in digests):
+                  raise SystemExit("Invalid SHA-256 certificate fingerprint")
+              return sorted(digests)
           old_cert = fingerprint(sys.argv[1])
           new_cert = fingerprint(sys.argv[2])
-          print(f"Existing v1.0.0 certificate SHA-256: {old_cert}")
+          print(f"Existing production certificate SHA-256: {old_cert}")
           print(f"Current candidate-build certificate SHA-256: {new_cert}")
           if old_cert != new_cert:
-              print("::error::The new APK signing certificate does not match v1.0.0. Do not install or publish this build.")
+              print("::error::The new APK signing certificate does not match the latest production release. Do not install or publish this build.")
               raise SystemExit(1)
-          print("Signing certificate matches the existing v1.0.0 release.")
+          print("Signing certificate matches the latest production release.")
           PY
 
+      - name: Prepare signed candidate artifact
+        run: |
+          set -euo pipefail
+          mkdir -p release-candidate
+          cp app/build/outputs/apk/release/app-release.apk release-candidate/app-release.apk
+          (cd release-candidate && sha256sum app-release.apk > SHA256SUMS.txt)
+          printf 'Commit: %s\nVersion: %s\nVersion code: %s\nCompared with: %s\n' "$GITHUB_SHA" "$VERSION_NAME" "$VERSION_CODE" "$BASELINE_VERSION" > release-candidate/BUILD.txt
+
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SOT-Widget-Signed-${{ steps.version.outputs.version_name }}
+          path: release-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish GitHub Release
+        if: steps.mode.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version_name }}
-          target_commitish: main
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: app/build/outputs/apk/release/app-release.apk
         env:

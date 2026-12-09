@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.personal.sotwidget"
-        minSdk = 35
+        minSdk = 31
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("appVersionName").orElse("1.0.0").get()
@@ -34,10 +34,23 @@ android {
     }
 
     buildTypes {
+        create("launcherPreview") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            matchingFallbacks += "debug"
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+    // Robolectric fetches its Android runtime outside Gradle dependency resolution.
+    // Use Maven Central's canonical endpoint instead of the rate-limited repo1 host.
+    testOptions.unitTests.all {
+        it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     }
 
     buildFeatures {
@@ -46,6 +59,10 @@ android {
 }
 
 dependencies {
+    testImplementation("androidx.work:work-testing:2.10.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 }
