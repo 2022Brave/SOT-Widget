@@ -64,7 +64,7 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.period_label, accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
-            if (!hasAccess || missingCharge) {
+            if (!hasAccess) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
@@ -72,9 +72,9 @@ object SotWidgetRenderer {
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
-                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sot, "%s", interactive)
+                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (missingCharge) today else sot, "%s", interactive)
             }
-            views.setTextViewText(R.id.period_label, SotCalculator.modeLabel(mode))
+            views.setTextViewText(R.id.period_label, if (hasAccess && missingCharge) "TODAY · NO CHARGE DATA" else SotCalculator.modeLabel(mode))
             // The period label is the compact, always-visible control on every widget size.
             // Tapping it cycles only this widget through its three tracking periods.
             val cycleProvider = when (kind) {

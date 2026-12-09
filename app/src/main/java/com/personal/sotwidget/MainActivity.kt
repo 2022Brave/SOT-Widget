@@ -251,58 +251,74 @@ class MainActivity : Activity() {
 
     private fun overviewPage() {
         val c = card()
-        c.addView(text("TODAY  /  SCREEN TIME", 11, muted(), true).apply { letterSpacing = 0.12f })
-        c.addView(text("—", 42, primary(), true).apply {
-            tag = "sot_today"
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            fontFeatureSettings = "tnum"
-            setPadding(0, dp(14), 0, dp(4))
+        c.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(panel(), themeColors().canvas)
+        ).apply { cornerRadius = dp(26).toFloat(); setStroke(dp(1), border()) }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(text("TODAY / SCREEN TIME", 11, muted(), true).apply { letterSpacing = .12f }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(text("LIVE", 10, readableAccent(), true).apply {
+            background = shape(border(), 12, border()); setPadding(dp(9), dp(6), dp(9), dp(6))
         })
-        c.addView(text("Live screen-on time", 13, muted(), false))
+        c.addView(head)
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val value = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("—", 38, primary(), true).apply {
+                tag = "sot_today"; fontFeatureSettings = "tnum"; maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(20, 38, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            })
+            addView(text("Screen-on time today", 12, muted(), false), params(6, 0))
+        }
+        hero.addView(value, LinearLayout.LayoutParams(0, -2, 1f))
+        hero.addView(GoalOrbitView(this, themeColors(), readableAccent()).apply { tag = "sot_goal_orbit" },
+            LinearLayout.LayoutParams(dp(92), dp(92)).apply { marginStart = dp(8) })
+        c.addView(hero, params(16, 10))
         val goal = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         goal.addView(text("Daily goal · " + WidgetPreferences.goalLabel(this), 12, muted(), true), LinearLayout.LayoutParams(0, -2, 1f))
         goal.addView(text("—", 13, readableAccent(), true).apply { tag = "sot_goal" })
-        c.addView(goal, params(18, 8))
-        c.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            tag = "sot_goal_progress"
-            max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(accent())
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
-            contentDescription = "Daily screen-time goal progress"
-        }, LinearLayout.LayoutParams(-1, dp(8)))
-        separator(c)
-        val periods = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        periods.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            metric(this, "—", "Since last charge", 18, readableAccent(), "sot_charge")
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        periods.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            metric(this, "—", "Since restart", 18, primary(), "sot_boot")
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        c.addView(periods)
-        host.addView(c, params(0, 14))
-        val b = card()
-        b.addView(text("POWER  /  LIVE SNAPSHOT", 11, muted(), true).apply { letterSpacing = 0.10f })
-        metric(b, "—", "Battery-side charging power", 28, readableAccent(), "overview_power")
-        val readings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        readings.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            metric(this, "—", "Battery voltage", 20, primary(), "overview_voltage")
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        readings.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            metric(this, "—", "Battery level", 20, primary(), "overview_level")
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        b.addView(readings)
-        host.addView(b, params(0, 14))
-        val p = card()
-        p.addView(text("SCREEN-TIME ACCESS", 10, muted(), true))
-        p.addView(text(if (SotCalculator.hasUsageAccess(this)) "Usage Access is active" else "Usage Access is required for SOT tracking", 15, primary(), true))
-        if (!SotCalculator.hasUsageAccess(this)) p.addView(action("Open Usage Access settings") {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        }, params(10, 0))
-        host.addView(p)
+        c.addView(goal, params(4, 0))
+        host.addView(c, params(0, 10))
+        fun tile(label: String, tag: String, icon: Int, detail: String, target: Int, size: Int = 21): LinearLayout = card().apply {
+            val heading = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            heading.addView(ImageView(this@MainActivity).apply {
+                setImageResource(icon); setColorFilter(readableAccent()); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) })
+            heading.addView(text(label, 10, muted(), true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(heading)
+            addView(text("—", size, primary(), true).apply {
+                this.tag = tag; fontFeatureSettings = "tnum"; maxLines = 2
+            }, params(13, 5))
+            addView(text(detail, 11, muted(), false))
+            if (target >= 0) {
+                isClickable = true; isFocusable = true
+                setOnClickListener { tab = target; showTab() }
+            }
+        }
+        fun pair(left: View, right: View) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; baselineAligned = false }
+            row.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
+            row.addView(right, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
+            host.addView(row, params(0, 10))
+        }
+        pair(tile("LAST CHARGE", "sot_charge", R.drawable.ic_nav_charge, "Since charging stopped", 2, 18),
+            tile("RESTART", "sot_boot", R.drawable.ic_nav_overview, "Since device boot", -1, 18))
+        pair(tile("BATTERY", "overview_level", R.drawable.ic_nav_battery, "Open battery insights", 3, 28),
+            tile("POWER", "overview_power", R.drawable.ic_nav_charge, "Battery-side power", 2, 20))
+        pair(tile("VOLTAGE", "overview_voltage", R.drawable.ic_nav_charge, "Battery reading", 3),
+            tile("TEMPERATURE", "overview_temp", R.drawable.ic_nav_battery, "Battery sensor", 3))
+        val history = card()
+        history.addView(text("EXPLORE YOUR ACTIVITY", 10, muted(), true))
+        history.addView(text("Usage trends & app breakdown", 20, primary(), true), params(8, 6))
+        history.addView(text("Hourly activity, daily history and app distribution", 12, muted(), false))
+        history.addView(action("Open usage analytics") { tab = 1; showTab() }, params(12, 0))
+        host.addView(history, params(0, 10))
+        if (!SotCalculator.hasUsageAccess(this)) {
+            val access = card()
+            access.addView(text("USAGE ACCESS REQUIRED", 10, muted(), true))
+            access.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
+            host.addView(access)
+        }
     }
 
     private fun filterStrip(parent: LinearLayout, choices: List<String>, selected: String, change: (String) -> Unit) {
@@ -1136,10 +1152,11 @@ class MainActivity : Activity() {
             (now - sotReconciledAt).coerceAtLeast(0L) else 0L
         put("sot_today", if (allowed) duration(cachedTodaySot + liveDelta) else "Access needed")
         put("sot_charge", if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
-            duration(cachedChargeSot + liveDelta) else "—")
+            duration(cachedChargeSot + liveDelta) else "No charge data")
         put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
         val goalPercent = if (allowed) ((cachedTodaySot + liveDelta) / WidgetPreferences.goalMillis(this).toFloat() * 100f).coerceIn(0f, 100f) else 0f
         put("sot_goal", if (allowed) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
+        host.findViewWithTag<GoalOrbitView>("sot_goal_orbit")?.setGoal(if (allowed) goalPercent / 100f else null)
         host.findViewWithTag<ProgressBar>("sot_goal_progress")?.apply {
             val next = goalPercent.toInt()
             if (progress != next) setProgress(next, MotionPolicy.enabled(this@MainActivity))
@@ -1147,7 +1164,8 @@ class MainActivity : Activity() {
         }
         put("overview_power", chargePower(b)); put("overview_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
         put("overview_level", if (b.level >= 0) b.level.toString() + "%" else "—")
-        put("charge_power", chargePower(b)); put("charge_voltage", String.format(Locale.US, "%.2f V", b.voltageV))
+        put("overview_temp", if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Unavailable")
+        put("charge_power", chargePower(b)); put("charge_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
         put("charge_current", if (!b.hasCurrent) "Unavailable" else String.format(Locale.US, "%.0f mA", b.currentMa))
         put("charge_source", b.source)
         val start = ChargeTracker.sessionStart(this)
