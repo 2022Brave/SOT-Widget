@@ -25,6 +25,9 @@ class MainActivity : Activity() {
     private lateinit var host: LinearLayout
     private lateinit var navigation: LinearLayout
     private var renderedTab = -1
+    private var pageGeneration = 0
+    private val analyticsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var analyticsJob: java.util.concurrent.Future<*>? = null
     private lateinit var status: TextView
     private lateinit var updateStatus: TextView
     private lateinit var updateNotes: TextView
@@ -60,16 +63,18 @@ class MainActivity : Activity() {
                 sotReconciledAt = 0L
                 previousInteractive = interactiveNow
             }
-            ChargeTracker.syncChargingState(this@MainActivity)
-            refreshValues()
+            val battery = BatteryMonitor.read(this@MainActivity)
+            ChargeTracker.syncChargingState(this@MainActivity, battery)
+            refreshValues(battery)
             handler.postDelayed(this, 1_000L)
         }
     }
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
-                ChargeTracker.sample(this@MainActivity)
-                refreshValues()
+                val battery = BatteryMonitor.read(this@MainActivity)
+                ChargeTracker.sample(this@MainActivity, battery)
+                refreshValues(battery)
             }
         }
     }
@@ -114,6 +119,12 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && screenResumed) DisplayRefreshPolicy.apply(this)
+    }
+
+    override fun onDestroy() {
+        analyticsJob?.cancel(true)
+        analyticsExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun buildShell() {
@@ -174,6 +185,8 @@ class MainActivity : Activity() {
         host.alpha = 1f
         host.translationY = 0f
         handler.removeCallbacks(downloadPoll)
+        pageGeneration++
+        analyticsJob?.cancel(true)
         host.removeAllViews()
         navigation.background = shape(panel(), 23, border())
         val tabs = navigation
@@ -270,7 +283,32 @@ class MainActivity : Activity() {
             host.addView(missing)
             return
         }
-        val days = UsageAnalytics.weekly(this)
+        val generation = pageGeneration
+        val loading = card()
+        loading.addView(text("Loading recorded usage…", 14, muted(), false))
+        host.addView(loading, params(0, 12))
+        val appContext = applicationContext
+        analyticsJob = analyticsExecutor.submit {
+            val result = runCatching { UsageAnalytics.weekly(appContext) to UsageAnalytics.topApps(appContext, 12) }
+            if (Thread.currentThread().isInterrupted) return@submit
+            runOnUiThread {
+                if (isDestroyed || isFinishing || generation != pageGeneration || tab != 1) return@runOnUiThread
+                host.removeView(loading)
+                result.fold(
+                    onSuccess = { (days, top) -> renderAppsAnalytics(days, top) },
+                    onFailure = {
+                        val error = card()
+                        error.addView(text("Usage history unavailable", 15, primary(), true))
+                        error.addView(text("Check Usage Access and try again.", 12, muted(), false))
+                        error.addView(action("Retry") { showTab() }, params(10, 0))
+                        host.addView(error)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun renderAppsAnalytics(days: List<DailySot>, top: List<AppSot>) {
         val trend = card()
         trend.addView(text("LAST 7 DAYS", 10, muted(), true))
         val total = days.sumOf { it.millis }
@@ -288,7 +326,6 @@ class MainActivity : Activity() {
 
         val apps = card()
         apps.addView(text("TOP APPS · 7 DAYS", 10, muted(), true))
-        val top = UsageAnalytics.topApps(this, 12)
         if (top.isEmpty()) apps.addView(text("No app usage records are available for this period yet.", 12, muted(), false))
         top.forEachIndexed { index, app ->
             apps.addView(appUsageRow(index + 1, app))
@@ -889,9 +926,8 @@ class MainActivity : Activity() {
 
     private fun csvEscape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
 
-    private fun refreshValues() {
+    private fun refreshValues(b: BatterySnapshot = BatteryMonitor.read(this)) {
         if (!::host.isInitialized) return
-        val b = BatteryMonitor.read(this)
         status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
@@ -1010,11 +1046,9 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, dp(3))
         })
         dialogContent.addView(text("TOTAL USAGE · LAST 7 DAYS", 10, muted(), true))
-        val daily = UsageAnalytics.dailyAppUsage(this, app.packageName)
-        if (daily.isNotEmpty()) dialogContent.addView(InteractiveTrendView(this, daily.map { day ->
-            TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis), "Recorded foreground app usage")
-        }, themeColors(), readableAccent()), params(10, 8))
-        android.app.AlertDialog.Builder(this)
+        val loading = text("Loading daily usage…", 12, muted(), false)
+        dialogContent.addView(loading, params(10, 8))
+        val dialog = android.app.AlertDialog.Builder(this)
             .setView(dialogContent)
             .setPositiveButton("App info") { _, _ ->
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1022,7 +1056,26 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Close", null)
             .show()
+        val context = applicationContext
+        val job = analyticsExecutor.submit {
+            val result = runCatching { UsageAnalytics.dailyAppUsage(context, app.packageName) }
+            if (Thread.currentThread().isInterrupted) return@submit
+            runOnUiThread {
+                if (isDestroyed || isFinishing || !dialog.isShowing) return@runOnUiThread
+                val daily = result.getOrNull()
+                if (daily.isNullOrEmpty()) {
+                    loading.text = "No daily usage records available."
+                } else {
+                    dialogContent.removeView(loading)
+                    dialogContent.addView(InteractiveTrendView(this, daily.map { day ->
+                        TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis), "Recorded foreground app usage")
+                    }, themeColors(), readableAccent()), params(10, 8))
+                }
+            }
+        }
+        dialog.setOnDismissListener { job.cancel(true) }
     }
+
     private fun put(tag: String, value: String) {
         host.findViewWithTag<TextView>(tag)?.let { if (it.text.toString() != value) it.text = value }
     }

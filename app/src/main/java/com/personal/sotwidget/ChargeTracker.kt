@@ -34,16 +34,9 @@ object ChargeTracker {
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
-    fun syncChargingState(context: Context) {
-        val snapshot = BatteryMonitor.read(context)
-        recordCycleSample(context, snapshot)
-        if (isActivelyCharging(snapshot)) {
-            if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
-            sample(context, snapshot)
-        } else if (prefs(context).getLong(KEY_SESSION_START, 0L) > 0L) {
-            // Finish at the actual charging-stop/full state, even if the cable remains connected.
-            finishSession(context, snapshot.level)
-        }
+    fun syncChargingState(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        // sample already reconciles charging boundaries and records the cycle baseline.
+        sample(context, snapshot)
     }
 
     @Synchronized
@@ -180,6 +173,9 @@ object ChargeTracker {
             }
         }
 
+        // Preserve discharge accounting while avoiding writes for unchanged readings.
+        if (previousLevel == snapshot.level && wasPlugged == isPlugged &&
+            previousTime > 0L && now >= previousTime && now - previousTime < 60_000L) return
         // A plugged sample resets the discharge baseline. The first unplugged sample
         // establishes a fresh baseline, so charging gains are never counted as discharge.
         p.edit()
