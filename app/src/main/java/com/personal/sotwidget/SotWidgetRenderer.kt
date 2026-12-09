@@ -28,7 +28,7 @@ object SotWidgetRenderer {
         // Only expanded cards request historical analytics. Share them across
         // responsive sizes and widget instances during this update.
         val week by lazy { if (hasAccess) runCatching { UsageAnalytics.weekly(context) }.getOrDefault(emptyList()) else emptyList() }
-        val apps by lazy { if (hasAccess) runCatching { UsageAnalytics.topApps(context, 3) }.getOrDefault(emptyList()) else emptyList() }
+        val apps by lazy { if (hasAccess) runCatching { UsageAnalytics.topApps(context, 12) }.getOrDefault(emptyList()) else emptyList() }
         ids.forEach { id ->
             try {
             val theme = WidgetPreferences.theme(context, id)

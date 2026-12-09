@@ -31,7 +31,12 @@ class DashboardWidgetTest {
         val root = views.apply(app, AppWidgetHostView(app))
         assertEquals("64%", root.findViewById<TextView>(R.id.dashboard_battery_value).text.toString())
         assertEquals("1h 0m", root.findViewById<TextView>(R.id.dashboard_chart_total).text.toString())
-        assertTrue(root.findViewById<TextView>(R.id.dashboard_apps).text.contains("Sample app"))
+        assertEquals(android.view.View.VISIBLE, root.findViewById<android.widget.ListView>(R.id.dashboard_app_list).visibility)
+        assertEquals(android.view.View.GONE, root.findViewById<TextView>(R.id.dashboard_apps).visibility)
+        val row = DashboardWidget.appRow(app, AppSot("Sample app", "test.app", 60000L), 1, 60000L,
+            WidgetPreferences.AMOLED, SotTheme.accent(WidgetPreferences.ACCENT_CYAN)).apply(app, AppWidgetHostView(app))
+        assertEquals("Sample app", row.findViewById<TextView>(R.id.dashboard_app_name).text.toString())
+        assertEquals(SotCalculator.formattedTime(60000L), row.findViewById<TextView>(R.id.dashboard_app_duration).text.toString())
         assertEquals("Today, selected", root.findViewById<TextView>(R.id.dashboard_today_filter).contentDescription)
     }
 }

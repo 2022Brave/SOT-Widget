@@ -97,12 +97,46 @@ object DashboardWidget {
                 week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
             text(R.id.dashboard_chart_days, week.joinToString("     ") { it.label }, colors.secondary)
             text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
-            text(R.id.dashboard_apps, if (apps.isEmpty()) "No app usage available" else
-                apps.joinToString("\n") { it.name.take(22) + "  ·  " + SotCalculator.formattedTime(it.millis) }, colors.primary)
+            text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
+            v.setViewVisibility(R.id.dashboard_apps, if (apps.isEmpty()) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_app_list, if (apps.isEmpty()) View.GONE else View.VISIBLE)
+            if (apps.isNotEmpty()) {
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
+                val max = apps.maxOf { it.millis }.coerceAtLeast(1L)
+                apps.take(12).forEachIndexed { index, app ->
+                    items.addItem(index.toLong(), appRow(context, app, index + 1, max, theme, accent))
+                }
+                v.setRemoteAdapter(R.id.dashboard_app_list, items.build())
+                val open = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("open_tab", 1)
+                    data = android.net.Uri.parse("sotwidget://dashboard/$id/apps")
+                }
+                // Collection templates require mutable fill-ins; the target component,
+                // tab and URI are fixed and the app re-queries the selected package.
+                v.setPendingIntentTemplate(R.id.dashboard_app_list, PendingIntent.getActivity(context, id, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+            }
             activity(R.id.dashboard_chart, 1)
             activity(R.id.dashboard_apps, 1)
+            activity(R.id.dashboard_apps_title, 1)
         }
         return v
+    }
+
+    internal fun appRow(context: Context, app: AppSot, rank: Int, maxMillis: Long, theme: Int, accent: Int): RemoteViews {
+        val colors = SotTheme.colors(theme)
+        return RemoteViews(context.packageName, R.layout.widget_dashboard_app_row).apply {
+            setTextViewText(R.id.dashboard_app_rank, rank.toString().padStart(2, '0'))
+            setTextColor(R.id.dashboard_app_rank, colors.secondary)
+            setTextViewText(R.id.dashboard_app_name, app.name)
+            setTextColor(R.id.dashboard_app_name, colors.primary)
+            setTextViewText(R.id.dashboard_app_duration, SotCalculator.formattedTime(app.millis))
+            setTextColor(R.id.dashboard_app_duration, accent)
+            setImageViewBitmap(R.id.dashboard_app_bar, bars(listOf(app.millis.toFloat() / maxMillis.coerceAtLeast(1L)), accent, colors.border, 192, 8))
+            setOnClickFillInIntent(R.id.dashboard_app_row, Intent().putExtra("open_app_package", app.packageName))
+            setContentDescription(R.id.dashboard_app_row, "${app.name}, ${SotCalculator.formattedTime(app.millis)}, open usage details")
+        }
     }
 
     private fun bars(values: List<Float>, accent: Int, track: Int, width: Int, height: Int): Bitmap {

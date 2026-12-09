@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var updateProgress: ProgressBar
     private lateinit var updateButton: TextView
     private var tab = 0
+    private var requestedAppPackage: String? = null
     private lateinit var headline: TextView
     private lateinit var eyebrow: TextView
     private val settingsExpanded = mutableMapOf<String, Boolean>()
@@ -85,6 +86,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
+        requestedAppPackage = if (tab == 1) intent.getStringExtra("open_app_package") else null
         buildShell()
         showTab()
     }
@@ -94,6 +96,7 @@ class MainActivity : Activity() {
         setIntent(intent)
         if (intent.hasExtra("open_tab")) {
             tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
+            requestedAppPackage = if (tab == 1) intent.getStringExtra("open_app_package") else null
             showTab()
         }
     }
@@ -305,7 +308,15 @@ class MainActivity : Activity() {
                 if (isDestroyed || isFinishing || generation != pageGeneration || tab != 1) return@runOnUiThread
                 host.removeView(loading)
                 result.fold(
-                    onSuccess = { (days, top) -> renderAppsAnalytics(days, top) },
+                    onSuccess = { (days, top) ->
+                        renderAppsAnalytics(days, top)
+                        val selectedPackage = requestedAppPackage
+                        requestedAppPackage = null
+                        // Only open a record verified against the freshly queried local usage list.
+                        if (selectedPackage != null && screenResumed) {
+                            top.firstOrNull { it.packageName == selectedPackage }?.let { showAppUsageDetails(it) }
+                        }
+                    },
                     onFailure = {
                         val error = card()
                         error.addView(text("Usage history unavailable", 15, primary(), true))
