@@ -32,7 +32,8 @@ class WidgetPlacementTest {
     fun saveRequestsFirstUpdateForOnlyTheConfiguredWidget() {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         val providers = listOf(SotCompactWidgetProvider::class.java, SotRingWidgetProvider::class.java,
-            SotCardWidgetProvider::class.java)
+            SotCardWidgetProvider::class.java, BatteryInsightsWidgetProvider::class.java,
+            ChargingInsightsWidgetProvider::class.java)
         for ((index, receiver) in providers.withIndex()) {
             val id = 100 + index
             val component = ComponentName(app, receiver)
@@ -53,11 +54,35 @@ class WidgetPlacementTest {
             assertArrayEquals(intArrayOf(id), update.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS))
             shadowOf(Looper.getMainLooper()).idle()
             val rendered = shadowOf(manager).getViewFor(id)
-            assertEquals(R.id.widget_root, rendered.id)
-            assertEquals(SotCalculator.modeLabel(WidgetPreferences.SINCE_MIDNIGHT),
-                rendered.findViewById<TextView>(R.id.period_label).text.toString())
+            val telemetry = receiver == BatteryInsightsWidgetProvider::class.java || receiver == ChargingInsightsWidgetProvider::class.java
+            assertEquals(receiver.simpleName, if (telemetry) R.id.telemetry_root else R.id.widget_root, rendered.id)
+            if (telemetry) {
+                assertEquals(if (receiver == BatteryInsightsWidgetProvider::class.java) "BATTERY INSIGHTS" else "CHARGING LIVE",
+                    rendered.findViewById<TextView>(R.id.telemetry_title).text.toString())
+            } else {
+                assertEquals(SotCalculator.modeLabel(WidgetPreferences.SINCE_MIDNIGHT),
+                    rendered.findViewById<TextView>(R.id.period_label).text.toString())
+            }
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test
+    fun foreignProviderUpdatesCannotOverwriteBoundWidget() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        val manager = AppWidgetManager.getInstance(app)
+        val id = 801
+        val component = ComponentName(app, SotCompactWidgetProvider::class.java)
+        shadowOf(manager).addBoundWidget(id, AppWidgetProviderInfo().apply { provider = component })
+        SotCompactWidgetProvider().onUpdate(app, manager, intArrayOf(id))
+        BatteryInsightsWidgetProvider().onUpdate(app, manager, intArrayOf(id))
+        ChargingInsightsWidgetProvider().onAppWidgetOptionsChanged(app, manager, id, android.os.Bundle())
+        SotRingWidgetProvider().onUpdate(app, manager, intArrayOf(id))
+        assertEquals(R.id.widget_root, shadowOf(manager).getViewFor(id).id)
+        val mode = WidgetPreferences.trackingMode(app, id)
+        SotCardWidgetProvider().onReceive(app, Intent(BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        assertEquals(mode, WidgetPreferences.trackingMode(app, id))
     }
 
     @Test

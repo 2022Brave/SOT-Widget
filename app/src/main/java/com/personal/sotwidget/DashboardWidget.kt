@@ -1,0 +1,163 @@
+package com.personal.sotwidget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
+import java.util.Locale
+
+object DashboardWidget {
+    enum class Tier { SMALL, STANDARD, EXPANDED }
+    internal fun tier(width: Int, height: Int): Tier = when {
+        width >= 250 && height >= 290 -> Tier.EXPANDED
+        width >= 230 && height >= 158 -> Tier.STANDARD
+        else -> Tier.SMALL
+    }
+
+    fun render(context: Context, id: Int, tier: Tier, theme: Int, accent: Int, corner: Int,
+               mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long, today: Long,
+               interactive: Boolean, battery: BatterySnapshot, week: List<DailySot>,
+               apps: List<AppSot>): RemoteViews {
+        val colors = SotTheme.colors(theme)
+        val layout = when (tier) {
+            Tier.SMALL -> R.layout.widget_dashboard_small
+            Tier.STANDARD -> R.layout.widget_dashboard_standard
+            Tier.EXPANDED -> R.layout.widget_dashboard_expanded
+        }
+        val v = RemoteViews(context.packageName, layout)
+        fun text(view: Int, value: String, color: Int = colors.primary) {
+            v.setTextViewText(view, value)
+            v.setTextColor(view, color)
+        }
+        fun activity(view: Int, tab: Int) {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("open_tab", tab)
+                data = android.net.Uri.parse("sotwidget://dashboard/$id/tab/$tab")
+            }
+            v.setOnClickPendingIntent(view, PendingIntent.getActivity(context, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        }
+        fun action(view: Int, name: String, selection: Int = -1) {
+            val intent = Intent(context, SotCardWidgetProvider::class.java).apply {
+                this.action = name
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                putExtra(BaseSotWidgetProvider.EXTRA_MODE, selection)
+                data = android.net.Uri.parse("sotwidget://dashboard/$id/action/$view")
+            }
+            v.setOnClickPendingIntent(view, PendingIntent.getBroadcast(context, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        }
+        v.setImageViewResource(R.id.widget_background, SotTheme.widgetBackground(theme, corner))
+        v.setInt(R.id.widget_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
+        text(R.id.period_label, SotCalculator.modeLabel(mode), accent)
+        action(R.id.period_label, BaseSotWidgetProvider.ACTION_CYCLE_MODE)
+        v.setTextColor(R.id.time_value, colors.primary)
+        v.setTextColor(R.id.time_placeholder, colors.primary)
+        val available = hasAccess && !missingCharge
+        v.setViewVisibility(R.id.time_value, if (available) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.time_placeholder, if (available) View.GONE else View.VISIBLE)
+        v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) sot else 0L, "%s", available && interactive)
+        text(R.id.time_placeholder, if (!hasAccess) "Grant access" else "No charge data")
+        val showBattery = WidgetPreferences.showBattery(context, id)
+        val showGoal = WidgetPreferences.showRing(context, id)
+        val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
+        v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
+        text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
+        text(R.id.dashboard_battery_label, if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
+        v.setViewVisibility(R.id.dashboard_goal, if (showGoal) View.VISIBLE else View.GONE)
+        text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
+        v.setImageViewBitmap(R.id.dashboard_goal_bar, bars(listOf(progress), accent, colors.border, 320, 12))
+        activity(R.id.widget_root, 0)
+        activity(R.id.dashboard_battery, 3)
+        action(R.id.widget_refresh, BaseSotWidgetProvider.ACTION_REFRESH)
+        v.setTextColor(R.id.widget_refresh, accent)
+        if (tier != Tier.SMALL) {
+            for ((view, pair) in listOf(R.id.dashboard_today_filter to (WidgetPreferences.SINCE_MIDNIGHT to "Today"),
+                R.id.dashboard_charge_filter to (WidgetPreferences.SINCE_FULL_CHARGE to "Charge"),
+                R.id.dashboard_boot_filter to (WidgetPreferences.SINCE_RESTART to "Restart"))) {
+                text(view, pair.second, if (mode == pair.first) accent else colors.secondary)
+                v.setContentDescription(view, pair.second + if (mode == pair.first) ", selected" else ", change period")
+                action(view, BaseSotWidgetProvider.ACTION_SET_MODE, pair.first)
+            }
+        }
+        if (tier == Tier.EXPANDED) {
+            text(R.id.dashboard_chart_title, "LAST 7 DAYS", colors.secondary)
+            text(R.id.dashboard_chart_total, if (week.isEmpty()) "No usage data" else SotCalculator.formattedTime(week.sumOf { it.millis }), colors.primary)
+            val maximum = week.maxOfOrNull { it.millis }?.coerceAtLeast(1L) ?: 1L
+            val fractions = week.map { it.millis.toFloat() / maximum }
+            v.setImageViewBitmap(R.id.dashboard_chart, bars(fractions, accent, colors.border, 480, 64))
+            v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
+                week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
+            text(R.id.dashboard_chart_days, week.joinToString("     ") { it.label }, colors.secondary)
+            text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
+            text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
+            v.setViewVisibility(R.id.dashboard_apps, if (apps.isEmpty()) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_app_list, if (apps.isEmpty()) View.GONE else View.VISIBLE)
+            if (apps.isNotEmpty()) {
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
+                val max = apps.maxOf { it.millis }.coerceAtLeast(1L)
+                apps.take(12).forEachIndexed { index, app ->
+                    items.addItem(index.toLong(), appRow(context, app, index + 1, max, theme, accent))
+                }
+                v.setRemoteAdapter(R.id.dashboard_app_list, items.build())
+                val open = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("open_tab", 1)
+                    data = android.net.Uri.parse("sotwidget://dashboard/$id/apps")
+                }
+                // Collection templates require mutable fill-ins; the target component,
+                // tab and URI are fixed and the app re-queries the selected package.
+                v.setPendingIntentTemplate(R.id.dashboard_app_list, PendingIntent.getActivity(context, id, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+            }
+            activity(R.id.dashboard_chart, 1)
+            activity(R.id.dashboard_apps, 1)
+            activity(R.id.dashboard_apps_title, 1)
+        }
+        return v
+    }
+
+    internal fun appRow(context: Context, app: AppSot, rank: Int, maxMillis: Long, theme: Int, accent: Int): RemoteViews {
+        val colors = SotTheme.colors(theme)
+        return RemoteViews(context.packageName, R.layout.widget_dashboard_app_row).apply {
+            setTextViewText(R.id.dashboard_app_rank, rank.toString().padStart(2, '0'))
+            setTextColor(R.id.dashboard_app_rank, colors.secondary)
+            setTextViewText(R.id.dashboard_app_name, app.name)
+            setTextColor(R.id.dashboard_app_name, colors.primary)
+            setTextViewText(R.id.dashboard_app_duration, SotCalculator.formattedTime(app.millis))
+            setTextColor(R.id.dashboard_app_duration, accent)
+            setImageViewBitmap(R.id.dashboard_app_bar, bars(listOf(app.millis.toFloat() / maxMillis.coerceAtLeast(1L)), accent, colors.border, 192, 8))
+            setOnClickFillInIntent(R.id.dashboard_app_row, Intent().putExtra("open_app_package", app.packageName))
+            setContentDescription(R.id.dashboard_app_row, "${app.name}, ${SotCalculator.formattedTime(app.millis)}, open usage details")
+        }
+    }
+
+    private fun bars(values: List<Float>, accent: Int, track: Int, width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        if (values.isEmpty()) return bitmap
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val gap = if (values.size == 1) 0f else 9f
+        val w = (width - gap * (values.size - 1)) / values.size
+        values.forEachIndexed { i, raw ->
+            val left = i * (w + gap)
+            val radius = minOf(6f, w / 2f, height / 2f)
+            paint.color = track
+            canvas.drawRoundRect(left, 0f, left + w, height.toFloat(), radius, radius, paint)
+            val fraction = raw.coerceIn(0f, 1f)
+            if (fraction > 0f) {
+                paint.color = accent
+                if (values.size == 1) canvas.drawRoundRect(left, 0f, left + w * fraction, height.toFloat(), radius, radius, paint)
+                else canvas.drawRoundRect(left, height * (1f - fraction), left + w, height.toFloat(), radius, radius, paint)
+            }
+        }
+        return bitmap
+    }
+}

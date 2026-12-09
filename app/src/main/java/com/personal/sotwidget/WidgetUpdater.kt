@@ -16,6 +16,7 @@ object WidgetUpdater {
         update(context, manager, SotCompactWidgetProvider::class.java, R.layout.widget_sot_compact, SotWidgetRenderer.Kind.COMPACT)
         update(context, manager, SotRingWidgetProvider::class.java, R.layout.widget_sot_ring, SotWidgetRenderer.Kind.RING)
         update(context, manager, SotCardWidgetProvider::class.java, R.layout.widget_sot_card, SotWidgetRenderer.Kind.CARD)
+        TelemetryWidget.refreshAll(context, manager)
     }
 
     private fun update(context: Context, manager: AppWidgetManager, provider: Class<out android.content.BroadcastReceiver>, layout: Int, kind: SotWidgetRenderer.Kind) {
@@ -27,7 +28,8 @@ object WidgetUpdater {
         val manager = AppWidgetManager.getInstance(context)
         val exists = manager.getAppWidgetIds(ComponentName(context, SotCompactWidgetProvider::class.java)).isNotEmpty() ||
             manager.getAppWidgetIds(ComponentName(context, SotRingWidgetProvider::class.java)).isNotEmpty() ||
-            manager.getAppWidgetIds(ComponentName(context, SotCardWidgetProvider::class.java)).isNotEmpty()
+            manager.getAppWidgetIds(ComponentName(context, SotCardWidgetProvider::class.java)).isNotEmpty() ||
+            TelemetryWidget.hasWidgets(context, manager)
         if (!exists) {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
             return

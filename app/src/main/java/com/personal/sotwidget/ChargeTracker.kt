@@ -109,7 +109,7 @@ object ChargeTracker {
         val old = try { JSONArray(p.getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
         val updated = JSONArray()
         updated.put(session)
-        for (i in 0 until old.length().coerceAtMost(29)) {
+        for (i in 0 until old.length().coerceAtMost(299)) {
             val item = old.optJSONObject(i)
             if (item != null) updated.put(item)
         }
@@ -155,7 +155,7 @@ object ChargeTracker {
     fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         if (snapshot.level !in 0..100) return
         // Sampled from existing battery/charging events and the 15-minute worker.
-        // BatteryHistory internally rate-limits writes and retains only seven days.
+        // BatteryHistory internally rate-limits writes and retains up to thirty days.
         BatteryHistory.record(context, snapshot)
         val p = prefs(context)
         val now = System.currentTimeMillis()

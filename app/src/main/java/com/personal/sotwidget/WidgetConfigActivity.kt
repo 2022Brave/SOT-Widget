@@ -31,6 +31,7 @@ class WidgetConfigActivity : Activity() {
     private lateinit var previewCard: LinearLayout
     private lateinit var previewTime: TextView
     private var compactPreview = false
+    private var telemetryPreview: String? = null
 
     override fun onResume() {
         super.onResume()
@@ -56,6 +57,11 @@ class WidgetConfigActivity : Activity() {
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         compactPreview = provider.className == SotCompactWidgetProvider::class.java.name
+        telemetryPreview = when (provider.className) {
+            BatteryInsightsWidgetProvider::class.java.name -> "Battery"
+            ChargingInsightsWidgetProvider::class.java.name -> "Charging"
+            else -> null
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(24))
@@ -118,7 +124,7 @@ class WidgetConfigActivity : Activity() {
             ),
             WidgetPreferences.trackingMode(this, widgetId)
         )
-        root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
+        if (telemetryPreview == null) root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
 
         themeGroup = addChoiceGroup("WIDGET THEME", SotTheme.choices, WidgetPreferences.theme(this, widgetId), root)
         accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
@@ -145,7 +151,7 @@ class WidgetConfigActivity : Activity() {
             isChecked = WidgetPreferences.showBattery(this@WidgetConfigActivity, widgetId)
         }
         showRingToggle = CheckBox(this).apply {
-            text = "Show progress ring"
+            text = "Show daily goal visualization"
             textSize = 13f
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
@@ -153,7 +159,7 @@ class WidgetConfigActivity : Activity() {
         }
         visibility.addView(showBatteryToggle)
         visibility.addView(showRingToggle)
-        root.addView(section("VISIBLE METRICS", visibility), params(0, 10))
+        if (telemetryPreview == null) root.addView(section("VISIBLE METRICS", visibility), params(0, 10))
 
         val opacityContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -300,7 +306,8 @@ class WidgetConfigActivity : Activity() {
         }
         previewLabel.setTextColor(accent)
         previewTime.setTextColor(SotTheme.colors(theme).primary)
-        previewLabel.text = when (selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)) {
+        previewTime.text = when (telemetryPreview) { "Battery" -> "64%"; "Charging" -> "18.4 W"; else -> "05:42:18" }
+        previewLabel.text = telemetryPreview?.uppercase() ?: when (selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)) {
             WidgetPreferences.SINCE_RESTART -> "SINCE PHONE RESTART"
             WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
             else -> "TODAY · SINCE MIDNIGHT"

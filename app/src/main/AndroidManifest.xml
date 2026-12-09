@@ -19,22 +19,31 @@
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-        <receiver android:name=".SotCompactWidgetProvider" android:label="SOT Compact Pill" android:exported="true">
+        <receiver android:name=".SotCompactWidgetProvider" android:label="SOT Snapshot" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_compact" />
         </receiver>
-        <receiver android:name=".SotRingWidgetProvider" android:label="SOT Neon Ring" android:exported="true">
+        <receiver android:name=".SotRingWidgetProvider" android:label="SOT Daily Focus" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_ring" />
         </receiver>
-        <receiver android:name=".SotCardWidgetProvider" android:label="SOT Live Activity Card" android:exported="true">
+        <receiver android:name=".SotCardWidgetProvider" android:label="SOT Interactive Dashboard" android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.personal.sotwidget.ACTION_REFRESH" />
                 <action android:name="com.personal.sotwidget.ACTION_CYCLE_MODE" />
+                <action android:name="com.personal.sotwidget.ACTION_SET_MODE" />
                 <action android:name="android.intent.action.USER_PRESENT" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_card" />
+        </receiver>
+        <receiver android:name=".BatteryInsightsWidgetProvider" android:label="SOT Battery Insights" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_battery" />
+        </receiver>
+        <receiver android:name=".ChargingInsightsWidgetProvider" android:label="SOT Charging Live" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_charging" />
         </receiver>
         <receiver android:name=".BootChargeReceiver" android:enabled="true" android:exported="false">
             <intent-filter>

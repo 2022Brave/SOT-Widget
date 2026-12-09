@@ -1,65 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:clickable="true"
-    android:focusable="true">
-        <ImageView
-        android:id="@+id/widget_background"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:src="@drawable/bg_widget_amoled_pill"
-        android:scaleType="fitXY"
-        android:contentDescription="@null" />
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="13dp"
-        android:paddingVertical="6dp">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/period_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.04"
-                android:maxLines="1"
-                android:text="TODAY · SINCE MIDNIGHT"
-                android:textColor="#00D9F5"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-            <Chronometer
-                android:id="@+id/time_value"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:fontFeatureSettings="tnum"
-                android:format="%s"
-                android:includeFontPadding="false"
-                android:text="00:00:00"
-                android:textColor="#FFFFFF"
-                android:textSize="23sp"
-                android:textStyle="bold" />
-            <TextView
-                android:id="@+id/time_placeholder"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:fontFeatureSettings="tnum"
-                android:includeFontPadding="false"
-                android:text="—"
-                android:textColor="#FFFFFF"
-                android:textSize="23sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </LinearLayout>
-    </LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_background" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/bg_widget_amoled_pill" android:scaleType="fitXY" android:contentDescription="@null"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="11dp" android:paddingVertical="4dp">
+<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+<TextView android:id="@+id/period_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TODAY · SINCE MIDNIGHT" android:textColor="#FFFFFF" android:textSize="10sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" /><Chronometer android:id="@+id/time_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:format="%s" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:gravity="start" android:includeFontPadding="false" android:maxLines="1" android:textSize="22sp" android:textColor="#FFFFFF"/>
+<TextView android:id="@+id/time_placeholder" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant access" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="start" android:visibility="gone"/>
+</LinearLayout>
+<FrameLayout android:id="@+id/snapshot_goal" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="5dp" android:visibility="gone">
+<ImageView android:id="@+id/snapshot_goal_ring" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="@null"/>
+<TextView android:id="@+id/snapshot_goal_value" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:text="—" android:textColor="#FFFFFF"/>
+</FrameLayout>
+<TextView android:id="@+id/snapshot_battery" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:textSize="14sp" android:text="—" android:visibility="gone"/>
+</LinearLayout>
 </FrameLayout>

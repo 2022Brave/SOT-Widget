@@ -44,7 +44,14 @@ class InteractiveTrendView(
             orientation = HORIZONTAL
             gravity = Gravity.BOTTOM
         }
-        addView(row, LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        if (points.size > 8) {
+            val scroll = android.widget.HorizontalScrollView(context).apply {
+                isFillViewport = true
+                isHorizontalScrollBarEnabled = true
+                addView(row, android.widget.FrameLayout.LayoutParams(-2, -2))
+            }
+            addView(scroll, LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        } else addView(row, LayoutParams(-1, -2).apply { topMargin = dp(12) })
         points.forEachIndexed { index, point ->
             val column = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -74,7 +81,7 @@ class InteractiveTrendView(
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             column.addView(caption, LayoutParams(-1, -2).apply { topMargin = dp(7) })
-            row.addView(column, LayoutParams(0, -2, 1f))
+            row.addView(column, if (points.size > 8) LayoutParams(dp(48), -2) else LayoutParams(0, -2, 1f))
             columns.add(column)
             fills.add(bar)
             captions.add(caption)
@@ -111,7 +118,7 @@ class InteractiveTrendView(
             if (bar.visibility != View.VISIBLE) return@forEachIndexed
             bar.pivotY = bar.layoutParams.height.toFloat()
             bar.scaleY = 0f
-            bar.animate().scaleY(1f).setStartDelay(index * 30L).setDuration(320L)
+            bar.animate().scaleY(1f).setStartDelay(minOf(index, 8) * 30L).setDuration(320L)
                 .setInterpolator(DecelerateInterpolator()).start()
         }
     }
