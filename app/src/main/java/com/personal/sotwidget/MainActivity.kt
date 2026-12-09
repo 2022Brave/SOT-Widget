@@ -118,7 +118,7 @@ class MainActivity : Activity() {
         super.onResume()
         screenResumed = true
         chargeEvents.reset(BatteryMonitor.read(this))
-        if (ChargingExperience.soundEnabled(this)) chargeSounds = ChargingSounds(this)
+        if (ChargingExperience.soundEnabled(this)) chargeSounds = runCatching { ChargingSounds(this) }.getOrNull()
         DisplayRefreshPolicy.apply(this)
         previousInteractive = null
         sotReconciledAt = 0L
@@ -851,7 +851,7 @@ class MainActivity : Activity() {
             settingChoice(body, "Charging sounds", sound) {
                 ChargingExperience.setSoundEnabled(this, !sound)
                 chargeSounds?.close()
-                chargeSounds = if (!sound && screenResumed) ChargingSounds(this) else null
+                chargeSounds = if (!sound && screenResumed) runCatching { ChargingSounds(this) }.getOrNull() else null
                 showTab()
             }
             if (sound) body.addView(action("Preview charging sound") {

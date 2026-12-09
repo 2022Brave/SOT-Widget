@@ -11,6 +11,7 @@ import kotlin.math.*
 internal class ChargeArtwork(private val colors: SotTheme.Colors, private val accent: Int) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
+    private val clip = Path()
     private val rect = RectF()
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private fun stroke(color: Int, width: Float) {
@@ -87,7 +88,7 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
             ChargingStyle.LIQUID_ENERGY -> {
                 rect.set(61f,20f,159f,198f)
                 fill(colors.panel); c.drawRoundRect(rect,28f,28f,p)
-                val clip=Path().apply { addRoundRect(rect,28f,28f,Path.Direction.CW) }
+                clip.reset(); clip.addRoundRect(rect,28f,28f,Path.Direction.CW)
                 c.save(); c.clipPath(clip)
                 val surface=198f-178f*progress
                 if(progress>0f) {
@@ -139,7 +140,7 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     private fun updateDescription() { contentDescription="${style.label}. Battery ${reading.levelText}. ${reading.stateText}. ${reading.powerText}" }
     fun setForeground(value: Boolean) {
-        if(foreground==value) return
+        if(foreground==value) { if(value) invalidate(); return }
         foreground=value
         if(value) { started=SystemClock.elapsedRealtime(); invalidate() }
         else { pulseUntil=0L; invalidate() }

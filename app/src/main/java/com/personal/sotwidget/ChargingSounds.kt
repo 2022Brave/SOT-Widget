@@ -32,7 +32,7 @@ class ChargingSounds(private val context: Context) {
         if(audio.ringerMode!=AudioManager.RINGER_MODE_NORMAL || power.isPowerSaveMode ||
             notification.currentInterruptionFilter!=NotificationManager.INTERRUPTION_FILTER_ALL) return
         val id=sounds[event] ?: return
-        if(id in ready) pool.play(id,.45f,.45f,1,0,1f)
+        if(id in ready) runCatching { pool.play(id,.45f,.45f,1,0,1f) }
     }
     fun close() { if(!closed){closed=true; pool.release();ready.clear()} }
 }

@@ -107,8 +107,17 @@ object TelemetryWidget {
             text(R.id.telemetry_history_title, if (charging) "RECENT CHARGES" else "BATTERY · LAST 24 HOURS", colors.secondary)
             val samples = history.filter { it.level in 0..100 }
             val connected = samples.zipWithNext().any { (a, b) -> b.timestamp - a.timestamp in 1L..3_600_000L }
-            views.setViewVisibility(R.id.telemetry_chart, if (!charging && connected) View.VISIBLE else View.GONE)
-            if (!charging && connected) {
+            // At spacious sizes only, render one static style image. No launcher animation loop.
+            val styleArt = charging && height >= 340 && width >= 240
+            views.setViewVisibility(R.id.telemetry_chart, if ((!charging && connected) || styleArt) View.VISIBLE else View.GONE)
+            if (styleArt) {
+                val art = Bitmap.createBitmap(320, 220, Bitmap.Config.ARGB_8888)
+                val style = ChargingExperience.style(context)
+                ChargeArtwork(colors, accent).draw(Canvas(art), 320f, 220f, style,
+                    ChargingReading.from(battery), 0f, 0f)
+                views.setImageViewBitmap(R.id.telemetry_chart, art)
+                views.setContentDescription(R.id.telemetry_chart, style.label + " · Open charging visualization")
+            } else if (!charging && connected) {
                 views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border))
                 views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last 24 hours")
             }
@@ -134,8 +143,10 @@ object TelemetryWidget {
             putExtra("open_tab", if (charging) 2 else 3)
             data = android.net.Uri.parse("sotwidget://telemetry/$id")
         }
-        views.setOnClickPendingIntent(R.id.telemetry_root, PendingIntent.getActivity(context, id, open,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        val openPending = PendingIntent.getActivity(context, id, open,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        views.setOnClickPendingIntent(R.id.telemetry_root, openPending)
+        if (large) views.setOnClickPendingIntent(R.id.telemetry_chart, openPending)
         return views
     }
 
