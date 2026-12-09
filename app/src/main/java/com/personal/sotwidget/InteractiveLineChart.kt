@@ -12,6 +12,9 @@ import android.view.Gravity
 class InteractiveLineChart(context: Context, private val points: List<TrendPoint>,
     private val colors: SotTheme.Colors, private val accent: Int, fixedMaximum: Float? = null) : LinearLayout(context) {
     private val maximum = (fixedMaximum ?: points.mapNotNull { it.value }.maxOrNull() ?: 1f).coerceAtLeast(1f)
+    private var reveal = 1f
+    private var revealAnimator: android.animation.ValueAnimator? = null
+    private var entered = false
     private var selected = points.indexOfLast { it.value != null }.coerceAtLeast(0)
     private val label = TextView(context).apply { textSize = 23f; setTextColor(accent) }
     private val detail = TextView(context).apply { textSize = 12f; setTextColor(colors.secondary) }
@@ -26,12 +29,15 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
             fun y(v: Float) = pad + h * (1 - (v / maximum).coerceIn(0f, 1f))
             paint.color = colors.border; paint.strokeWidth = 1f
             for (i in 0..4) canvas.drawLine(pad, pad + h * i / 4, pad + w, pad + h * i / 4, paint)
+            canvas.save()
+            canvas.clipRect(0f, 0f, pad + w * reveal + pad * reveal, height.toFloat())
             paint.color = accent; paint.strokeWidth = 3 * resources.displayMetrics.density; paint.strokeCap = Paint.Cap.ROUND
             for (i in 1 until points.size) {
                 val a = points[i - 1].value; val b = points[i].value
                 if (a != null && b != null) canvas.drawLine(x(i - 1), y(a), x(i), y(b), paint)
             }
             points.forEachIndexed { i, p -> p.value?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else 2 * resources.displayMetrics.density, paint) } }
+            canvas.restore()
         }
         override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
             if (event.action == android.view.MotionEvent.ACTION_UP) {
@@ -58,6 +64,21 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
         }
         addView(buttons)
         select(selected)
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (entered) return
+        entered = true
+        if (!MotionPolicy.enabled(context)) return
+        revealAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 550L; interpolator = MotionPolicy.easing
+            addUpdateListener { reveal = it.animatedValue as Float; plot.invalidate() }
+            start()
+        }
+    }
+    override fun onDetachedFromWindow() {
+        revealAnimator?.cancel(); revealAnimator = null; reveal = 1f
+        super.onDetachedFromWindow()
     }
     fun select(index: Int) {
         if (index !in points.indices) return

@@ -13,15 +13,16 @@ object WidgetUpdater {
 
     fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
-        update(context, manager, SotCompactWidgetProvider::class.java, R.layout.widget_sot_compact, SotWidgetRenderer.Kind.COMPACT)
-        update(context, manager, SotRingWidgetProvider::class.java, R.layout.widget_sot_ring, SotWidgetRenderer.Kind.RING)
-        update(context, manager, SotCardWidgetProvider::class.java, R.layout.widget_sot_card, SotWidgetRenderer.Kind.CARD)
-        TelemetryWidget.refreshAll(context, manager)
+        val data = WidgetRefreshData(context)
+        update(context, manager, SotCompactWidgetProvider::class.java, R.layout.widget_sot_compact, SotWidgetRenderer.Kind.COMPACT, data)
+        update(context, manager, SotRingWidgetProvider::class.java, R.layout.widget_sot_ring, SotWidgetRenderer.Kind.RING, data)
+        update(context, manager, SotCardWidgetProvider::class.java, R.layout.widget_sot_card, SotWidgetRenderer.Kind.CARD, data)
+        TelemetryWidget.refreshAll(context, manager, data)
     }
 
-    private fun update(context: Context, manager: AppWidgetManager, provider: Class<out android.content.BroadcastReceiver>, layout: Int, kind: SotWidgetRenderer.Kind) {
+    private fun update(context: Context, manager: AppWidgetManager, provider: Class<out android.content.BroadcastReceiver>, layout: Int, kind: SotWidgetRenderer.Kind, data: WidgetRefreshData) {
         val ids = manager.getAppWidgetIds(ComponentName(context, provider))
-        if (ids.isNotEmpty()) SotWidgetRenderer.update(context, manager, ids, layout, kind)
+        if (ids.isNotEmpty()) SotWidgetRenderer.update(context, manager, ids, layout, kind, data)
     }
 
     fun schedule(context: Context) {
@@ -35,7 +36,7 @@ object WidgetUpdater {
             return
         }
         val request = PeriodicWorkRequestBuilder<SotUpdateWorker>(15, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     fun cancel(context: Context) = schedule(context)

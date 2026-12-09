@@ -40,18 +40,25 @@ object DisplayRefreshPolicy {
     } catch (_: RuntimeException) { Snapshot(null, null) }
 
     fun apply(activity: Activity) {
-        val rate = if (prefersHighest(activity)) snapshot(activity).maximum ?: 0f else 0f
-        setPreference(activity, rate)
+        if (!prefersHighest(activity)) { clear(activity); return }
+        try {
+            val d = activity.display ?: return
+            val current = d.mode
+            val best = (d.supportedModes.toList() + current)
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
+                    it.refreshRate.isFinite() && it.refreshRate > 0f }.maxByOrNull { it.refreshRate }
+            setPreference(activity, best?.refreshRate ?: 0f, best?.modeId ?: 0)
+        } catch (_: RuntimeException) { clear(activity) }
     }
 
     fun clear(activity: Activity) = setPreference(activity, 0f)
 
-    private fun setPreference(activity: Activity, rate: Float) {
+    private fun setPreference(activity: Activity, rate: Float, modeId: Int = 0) {
         try {
             val attributes = activity.window.attributes
-            // A refresh-rate hint avoids forcing a resolution switch or a specific display mode.
-            if (attributes.preferredRefreshRate != rate || attributes.preferredDisplayModeId != 0) {
-                attributes.preferredDisplayModeId = 0
+            // Request the fastest same-resolution mode; Android may override it.
+            if (attributes.preferredRefreshRate != rate || attributes.preferredDisplayModeId != modeId) {
+                attributes.preferredDisplayModeId = modeId
                 attributes.preferredRefreshRate = rate
                 activity.window.attributes = attributes
             }

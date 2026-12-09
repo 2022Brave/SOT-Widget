@@ -18,9 +18,14 @@ data class BatterySnapshot(
     val chargeCounterUah: Int,
     val source: String
 ) {
-    val currentMa: Float get() = if (currentUa == -1) 0f else abs(currentUa).toFloat() / 1000f
-    val voltageV: Float get() = voltageMv / 1000f
-    val powerW: Float get() = if (currentUa == -1 || voltageMv <= 0) 0f
+    // Preserve Android's documented units; do not guess OEM-specific unit scaling.
+    val hasVoltage: Boolean get() = voltageMv in 2000..20000
+    val hasCurrent: Boolean get() = currentUa != -1 && currentUa != Int.MIN_VALUE && abs(currentUa.toLong()) <= 30_000_000L
+    val hasTemperature: Boolean get() = temperatureC.isFinite() && temperatureC in -30f..100f
+    val hasPower: Boolean get() = hasVoltage && hasCurrent
+    val currentMa: Float get() = if (!hasCurrent) 0f else abs(currentUa.toLong()).toFloat() / 1000f
+    val voltageV: Float get() = if (hasVoltage) voltageMv / 1000f else 0f
+    val powerW: Float get() = if (!hasPower) 0f
         else abs(currentUa.toLong()).toFloat() * voltageMv.toFloat() / 1_000_000_000f
 }
 
@@ -34,7 +39,7 @@ object BatteryMonitor {
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
             ?: BatteryManager.BATTERY_STATUS_UNKNOWN
         val voltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-        val temperature = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        val temperature = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         val health = intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
             ?: BatteryManager.BATTERY_HEALTH_UNKNOWN
         val current = safeProperty(manager, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
@@ -50,7 +55,7 @@ object BatteryMonitor {
         }
         return BatterySnapshot(
             if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
-            plugged, status, voltage, current, temperature / 10f, health, cycles, counter, source
+            plugged, status, voltage, current, if (temperature == Int.MIN_VALUE) -273.15f else temperature / 10f, health, cycles, counter, source
         )
     }
 

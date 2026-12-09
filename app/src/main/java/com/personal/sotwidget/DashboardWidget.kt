@@ -23,7 +23,7 @@ object DashboardWidget {
     fun render(context: Context, id: Int, tier: Tier, theme: Int, accent: Int, corner: Int,
                mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long, today: Long,
                interactive: Boolean, battery: BatterySnapshot, week: List<DailySot>,
-               apps: List<AppSot>): RemoteViews {
+               apps: List<AppSot>, width: Int = 300, height: Int = 350): RemoteViews {
         val colors = SotTheme.colors(theme)
         val layout = when (tier) {
             Tier.SMALL -> R.layout.widget_dashboard_small
@@ -60,17 +60,25 @@ object DashboardWidget {
         action(R.id.period_label, BaseSotWidgetProvider.ACTION_CYCLE_MODE)
         v.setTextColor(R.id.time_value, colors.primary)
         v.setTextColor(R.id.time_placeholder, colors.primary)
-        val available = hasAccess && !missingCharge
+        val available = hasAccess
+        // Retain a useful live daily timer when the selected charge boundary is missing.
+        val displayedSot = if (missingCharge) today else sot
+        if (hasAccess && missingCharge) text(R.id.period_label, "TODAY · NO CHARGE DATA", accent)
         v.setViewVisibility(R.id.time_value, if (available) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.time_placeholder, if (available) View.GONE else View.VISIBLE)
-        v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) sot else 0L, "%s", available && interactive)
+        v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) displayedSot else 0L, "%s", available && interactive)
         text(R.id.time_placeholder, if (!hasAccess) "Grant access" else "No charge data")
-        val showBattery = WidgetPreferences.showBattery(context, id)
-        val showGoal = WidgetPreferences.showRing(context, id)
+        val fontScale = context.resources.configuration.fontScale
+        val showBattery = WidgetPreferences.showBattery(context, id) && (width <= 0 || width >= (200 * fontScale.coerceAtLeast(1f)).toInt())
+        val showGoal = WidgetPreferences.showRing(context, id) && (height <= 0 || height >= 82 * fontScale.coerceAtLeast(1f))
+        val timerWidth = (if (width > 0) width else 260) - (if (showBattery) 92 else 24)
+        v.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
+            WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f))
         val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
         text(R.id.dashboard_battery_label, if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
+        v.setContentDescription(R.id.dashboard_battery, if (battery.level in 0..100) "Battery ${battery.level} percent. Open battery insights." else "Battery level unavailable. Open battery insights.")
         v.setViewVisibility(R.id.dashboard_goal, if (showGoal) View.VISIBLE else View.GONE)
         text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
         v.setImageViewBitmap(R.id.dashboard_goal_bar, bars(listOf(progress), accent, colors.border, 320, 12))
@@ -92,11 +100,15 @@ object DashboardWidget {
             text(R.id.dashboard_chart_total, if (week.isEmpty()) "No usage data" else SotCalculator.formattedTime(week.sumOf { it.millis }), colors.primary)
             val maximum = week.maxOfOrNull { it.millis }?.coerceAtLeast(1L) ?: 1L
             val fractions = week.map { it.millis.toFloat() / maximum }
-            v.setImageViewBitmap(R.id.dashboard_chart, bars(fractions, accent, colors.border, 480, 64))
+            // Short expanded sizes prioritize at least one complete app row over a cramped chart.
+            val showChart = week.isNotEmpty() && (height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
+            v.setViewVisibility(R.id.dashboard_chart, if (showChart) View.VISIBLE else View.GONE)
+            if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors))
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
                 week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
-            text(R.id.dashboard_chart_days, week.joinToString("     ") { it.label }, colors.secondary)
+            v.setViewVisibility(R.id.dashboard_chart_days, View.GONE)
             text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
+            v.setContentDescription(R.id.dashboard_chart_total, "Weekly recorded screen time. Open app analytics.")
             text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
             v.setViewVisibility(R.id.dashboard_apps, if (apps.isEmpty()) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.dashboard_app_list, if (apps.isEmpty()) View.GONE else View.VISIBLE)
@@ -117,6 +129,7 @@ object DashboardWidget {
                 v.setPendingIntentTemplate(R.id.dashboard_app_list, PendingIntent.getActivity(context, id, open,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
             }
+            activity(R.id.dashboard_chart_total, 1)
             activity(R.id.dashboard_chart, 1)
             activity(R.id.dashboard_apps, 1)
             activity(R.id.dashboard_apps_title, 1)
@@ -137,6 +150,18 @@ object DashboardWidget {
             setOnClickFillInIntent(R.id.dashboard_app_row, Intent().putExtra("open_app_package", app.packageName))
             setContentDescription(R.id.dashboard_app_row, "${app.name}, ${SotCalculator.formattedTime(app.millis)}, open usage details")
         }
+    }
+
+    private fun labeledWeek(week: List<DailySot>, values: List<Float>, accent: Int, colors: SotTheme.Colors): Bitmap {
+        val b = Bitmap.createBitmap(480, 100, Bitmap.Config.ARGB_8888)
+        if (week.isEmpty()) return b
+        val c = Canvas(b)
+        c.drawBitmap(bars(values, accent, colors.border, 480, 66), 0f, 0f, null)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.secondary; textSize = 19f; textAlign = Paint.Align.CENTER }
+        val gap = 9f
+        val w = (480f - gap * (week.size - 1)) / week.size
+        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, 90f, p) }
+        return b
     }
 
     private fun bars(values: List<Float>, accent: Int, track: Int, width: Int, height: Int): Bitmap {

@@ -1,0 +1,47 @@
+package com.personal.sotwidget
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.PathInterpolator
+
+/** One motion preference and timing vocabulary across the app; no timer-driven animation loops. */
+object MotionPolicy {
+    private const val PREFS = "sot_motion"
+    val easing = PathInterpolator(.2f, .8f, .2f, 1f)
+    fun prefersMotion(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true)
+    fun setPrefersMotion(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
+    }
+    fun enabled(context: Context) = prefersMotion(context) && ValueAnimator.areAnimatorsEnabled()
+    fun reset(view: View) {
+        view.animate().cancel()
+        view.alpha = 1f; view.translationX = 0f; view.translationY = 0f
+        view.scaleX = 1f; view.scaleY = 1f
+    }
+    fun enter(view: View, offsetDp: Float, delay: Long = 0L, horizontal: Boolean = false) {
+        reset(view)
+        if (!enabled(view.context)) return
+        view.alpha = 0f
+        val offset = offsetDp * view.resources.displayMetrics.density
+        if (horizontal) view.translationX = offset else view.translationY = offset
+        view.animate().alpha(1f).translationX(0f).translationY(0f)
+            .setStartDelay(delay).setDuration(300L).setInterpolator(easing).start()
+    }
+    fun revealChildren(parent: ViewGroup, limit: Int = 6, from: Int = 0) {
+        for (i in from until minOf(parent.childCount, from + limit)) enter(parent.getChildAt(i), 12f, (i - from) * 32L)
+    }
+    fun pop(view: View) {
+        reset(view)
+        if (!enabled(view.context)) return
+        view.scaleX = .93f; view.scaleY = .93f
+        view.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(260L).setInterpolator(easing).start()
+    }
+    fun metricChange(view: View) {
+        if (!enabled(view.context)) return
+        view.animate().cancel()
+        view.alpha = .74f
+        view.animate().alpha(1f).setStartDelay(0L).setDuration(180L).setInterpolator(easing).start()
+    }
+}

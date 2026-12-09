@@ -16,16 +16,14 @@ import android.widget.RemoteViews
 
 object SotWidgetRenderer {
     enum class Kind { COMPACT, RING, CARD }
-    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind) {
-        ChargeTracker.syncChargingState(context)
-        val battery = BatteryMonitor.read(context)
-        val hasAccess = SotCalculator.hasUsageAccess(context)
-        val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
-        val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        // Only expanded cards request historical analytics. Share them across
-        // responsive sizes and widget instances during this update.
-        val week by lazy { if (hasAccess) runCatching { UsageAnalytics.weekly(context) }.getOrDefault(emptyList()) else emptyList() }
-        val apps by lazy { if (hasAccess) runCatching { UsageAnalytics.topApps(context, 12) }.getOrDefault(emptyList()) else emptyList() }
+    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind,
+               data: WidgetRefreshData = WidgetRefreshData(context)) {
+        if (ids.isEmpty()) return
+        val battery = data.battery
+        val hasAccess = data.hasAccess
+        val today = data.today
+        val interactive = data.interactive
+        val fontScale = context.resources.configuration.fontScale
         ids.forEach { id ->
             try {
             val theme = WidgetPreferences.theme(context, id)
@@ -34,7 +32,7 @@ object SotWidgetRenderer {
             val colors = SotTheme.colors(theme)
             val mode = WidgetPreferences.trackingMode(context, id)
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
-            val sot = if (hasAccess && !missingCharge) SotCalculator.currentMillis(context, mode) else 0L
+            val sot = if (hasAccess && !missingCharge) data.sot(mode) else 0L
             val options = manager.getAppWidgetOptions(id)
             val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
@@ -47,11 +45,12 @@ object SotWidgetRenderer {
                 val tier = DashboardWidget.tier(widthDp, heightDp)
                 return DashboardWidget.render(context, id, tier, theme, accent, corner, mode,
                     hasAccess, missingCharge, sot, today, interactive, battery,
-                    if (tier == DashboardWidget.Tier.EXPANDED) week else emptyList(),
-                    if (tier == DashboardWidget.Tier.EXPANDED) apps else emptyList())
+                    if (tier == DashboardWidget.Tier.EXPANDED) data.week else emptyList(),
+                    if (tier == DashboardWidget.Tier.EXPANDED) data.apps else emptyList(), widthDp, heightDp)
             }
-            val spacious = widthDp >= 240 && heightDp >= 46
-            val ringWide = kind == Kind.RING && widthDp >= 220 && heightDp in 1..155
+            val compact = WidgetSizing.compact(widthDp, heightDp, fontScale,
+                WidgetPreferences.showRing(context, id), WidgetPreferences.showBattery(context, id))
+            val ringWide = kind == Kind.RING && widthDp >= 220 && heightDp in 102..155
             val ringExpanded = kind == Kind.RING && widthDp >= 180 && heightDp >= 185
             val selectedLayout = if (ringWide) R.layout.widget_sot_ring_wide else layout
             val views = RemoteViews(context.packageName, selectedLayout)
@@ -64,7 +63,7 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.period_label, accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
-            if (!hasAccess || missingCharge) {
+            if (!hasAccess) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
@@ -72,9 +71,10 @@ object SotWidgetRenderer {
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
-                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sot, "%s", interactive)
+                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (missingCharge) today else sot, "%s", interactive)
             }
-            views.setTextViewText(R.id.period_label, SotCalculator.modeLabel(mode))
+            views.setTextViewText(R.id.period_label, WidgetSizing.periodLabel(mode, hasAccess && missingCharge, widthDp < 220))
+            views.setContentDescription(R.id.period_label, if (hasAccess && missingCharge) "Today's screen time, charge history unavailable. Tap to change period." else SotCalculator.modeLabel(mode) + ". Tap to change period.")
             // The period label is the compact, always-visible control on every widget size.
             // Tapping it cycles only this widget through its three tracking periods.
             val cycleProvider = when (kind) {
@@ -87,20 +87,21 @@ object SotWidgetRenderer {
             val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.period_label, cyclePending)
             val timeSize = when (kind) {
-                Kind.COMPACT -> if (spacious && widthDp >= 290) 28f else if (widthDp in 1..135) 18f else 22f
-                Kind.RING -> if (ringWide && widthDp < 280) 22f else if (ringWide || ringExpanded) 30f else 22f
+                Kind.COMPACT -> compact.timerSp
+                Kind.RING -> WidgetSizing.timerSp(if (ringWide) widthDp - 110 else widthDp - 16, fontScale,
+                    if (ringWide || ringExpanded) 30f else 24f)
                 else -> 24f
             }
             views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, timeSize)
             views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, minOf(16f, timeSize))
             val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
             if (kind == Kind.COMPACT) {
-                val showGoal = spacious && WidgetPreferences.showRing(context, id)
-                val showBattery = spacious && WidgetPreferences.showBattery(context, id)
+                val showGoal = compact.goal
+                val showBattery = compact.battery
                 views.setViewVisibility(R.id.snapshot_goal, if (showGoal) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.snapshot_battery, if (showBattery) View.VISIBLE else View.GONE)
                 if (showGoal) {
-                    views.setImageViewBitmap(R.id.snapshot_goal_ring, ringBitmap(accent, progress, theme))
+                    views.setImageViewBitmap(R.id.snapshot_goal_ring, data.ring(accent, progress, theme))
                     views.setTextViewText(R.id.snapshot_goal_value, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.snapshot_goal_value, colors.primary)
                     views.setContentDescription(R.id.snapshot_goal, "Daily screen-time goal")
@@ -169,7 +170,7 @@ object SotWidgetRenderer {
             }
         }
     }
-    private fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
+    internal fun ringBitmap(accent: Int, progress: Float, theme: Int): Bitmap {
         val size = 256
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

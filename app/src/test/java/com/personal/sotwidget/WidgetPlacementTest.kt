@@ -60,7 +60,7 @@ class WidgetPlacementTest {
                 assertEquals(if (receiver == BatteryInsightsWidgetProvider::class.java) "BATTERY INSIGHTS" else "CHARGING LIVE",
                     rendered.findViewById<TextView>(R.id.telemetry_title).text.toString())
             } else {
-                assertEquals(SotCalculator.modeLabel(WidgetPreferences.SINCE_MIDNIGHT),
+                assertEquals(if (receiver == SotCardWidgetProvider::class.java) SotCalculator.modeLabel(WidgetPreferences.SINCE_MIDNIGHT) else WidgetSizing.periodLabel(WidgetPreferences.SINCE_MIDNIGHT, false, true),
                     rendered.findViewById<TextView>(R.id.period_label).text.toString())
             }
             controller.pause().stop().destroy()

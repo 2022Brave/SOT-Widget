@@ -61,7 +61,7 @@ object BatteryHistory {
             powerW = snapshot.powerW,
             plugged = plugged,
             source = snapshot.source,
-            currentAvailable = snapshot.currentUa != -1 && snapshot.voltageMv > 0,
+            currentAvailable = snapshot.hasPower,
             activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
         )
         val cutoff = now - RETENTION_MS
