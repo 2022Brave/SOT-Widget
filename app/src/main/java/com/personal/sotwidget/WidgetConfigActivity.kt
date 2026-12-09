@@ -29,7 +29,6 @@ class WidgetConfigActivity : Activity() {
     private lateinit var showBatteryToggle: CheckBox
     private lateinit var showRingToggle: CheckBox
     private lateinit var previewCard: LinearLayout
-    private lateinit var previewTime: TextView
     private var compactPreview = false
     private var previewKind = "compact"
     private lateinit var previewSurface: View
@@ -44,7 +43,6 @@ class WidgetConfigActivity : Activity() {
         DisplayRefreshPolicy.clear(this)
         super.onPause()
     }
-    private lateinit var previewLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,21 +98,6 @@ class WidgetConfigActivity : Activity() {
         previewCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-        previewLabel = TextView(this).apply {
-            text = "TODAY · SINCE MIDNIGHT"
-            textSize = 9f
-            letterSpacing = 0.1f
-            setTextColor(Color.rgb(0, 217, 245))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-        previewTime = TextView(this).apply {
-            text = "05:42:18"
-            textSize = 27f
-            setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            fontFeatureSettings = "tnum"
-            setPadding(0, dp(5), 0, 0)
         }
         previewCard.setPadding(0, 0, 0, 0)
         val previewLayout = when (previewKind) {
@@ -340,17 +323,39 @@ class WidgetConfigActivity : Activity() {
             R.id.widget_refresh, R.id.telemetry_refresh, R.id.snapshot_battery)) {
             previewSurface.findViewById<TextView>(id)?.setTextColor(accent)
         }
-        for (id in listOf(R.id.dashboard_goal_bar, R.id.telemetry_gauge, R.id.widget_ring))
-            previewSurface.findViewById<android.widget.ImageView>(id)?.setColorFilter(accent)
+        for (id in listOf(R.id.dashboard_goal_bar, R.id.telemetry_gauge)) {
+            previewSurface.findViewById<android.widget.ImageView>(id)?.setImageBitmap(sampleGraphic(false, if (id == R.id.telemetry_gauge) .64f else .71f, accent, colors.border))
+        }
+        for (id in listOf(R.id.widget_ring, R.id.snapshot_goal_ring)) {
+            previewSurface.findViewById<android.widget.ImageView>(id)?.setImageBitmap(sampleGraphic(true, .71f, accent, colors.border))
+        }
         if (telemetryPreview == null) {
             for (id in listOf(R.id.dashboard_battery, R.id.snapshot_battery))
                 previewSurface.findViewById<View>(id)?.visibility = if (showBatteryToggle.isChecked) View.VISIBLE else View.GONE
-            for (id in listOf(R.id.dashboard_goal, R.id.widget_ring_container, R.id.widget_goal_label))
+            for (id in listOf(R.id.dashboard_goal, R.id.widget_ring_container, R.id.widget_goal_label, R.id.snapshot_goal))
                 previewSurface.findViewById<View>(id)?.visibility = if (showRingToggle.isChecked) View.VISIBLE else View.GONE
             for ((id, value) in listOf(R.id.dashboard_today_filter to WidgetPreferences.SINCE_MIDNIGHT,
                 R.id.dashboard_charge_filter to WidgetPreferences.SINCE_FULL_CHARGE, R.id.dashboard_boot_filter to WidgetPreferences.SINCE_RESTART))
                 previewSurface.findViewById<TextView>(id)?.setTextColor(if (mode == value) accent else colors.secondary)
         }
+    }
+
+    private fun sampleGraphic(ring: Boolean, progress: Float, accent: Int, track: Int): android.graphics.Bitmap {
+        val width = if (ring) 160 else 200
+        val height = if (ring) 160 else 10
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = track }
+        if (ring) {
+            val box = android.graphics.RectF(9f, 9f, 151f, 151f)
+            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 12f; paint.strokeCap = android.graphics.Paint.Cap.ROUND
+            canvas.drawOval(box, paint); paint.color = accent
+            canvas.drawArc(box, -90f, progress * 360f, false, paint)
+        } else {
+            canvas.drawRoundRect(0f, 0f, 200f, 10f, 5f, 5f, paint); paint.color = accent
+            canvas.drawRoundRect(0f, 0f, 200f * progress, 10f, 5f, 5f, paint)
+        }
+        return bitmap
     }
 
     private fun params(top: Int, bottom: Int) = LinearLayout.LayoutParams(
