@@ -209,12 +209,15 @@ jobs:
           import pathlib, re, sys
           def fingerprint(path):
               output = pathlib.Path(path).read_text(errors="replace")
-              matches = re.findall(r"(?im)^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-f:]+)\s*$", output)
+              matches = re.findall(r"(?im)^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?):?[ \t]+certificate SHA-256 digest:[ \t]*([0-9a-f:]+)[ \t]*$", output)
               if not matches:
                   print(f"::error::Could not extract SHA-256 certificate fingerprint from {path}.")
                   print(output)
                   raise SystemExit(2)
-              return sorted({item.replace(":", "").lower() for item in matches})
+              digests = {item.replace(":", "").lower() for item in matches}
+              if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in digests):
+                  raise SystemExit("Invalid SHA-256 certificate fingerprint")
+              return sorted(digests)
           old_cert = fingerprint(sys.argv[1])
           new_cert = fingerprint(sys.argv[2])
           print(f"Existing production certificate SHA-256: {old_cert}")
