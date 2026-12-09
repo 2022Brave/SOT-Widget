@@ -47,6 +47,11 @@ android {
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Robolectric fetches its Android runtime outside Gradle dependency resolution.
+    // Use Maven Central's canonical endpoint instead of the rate-limited repo1 host.
+    testOptions.unitTests.all {
+        it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    }
 
     buildFeatures {
         buildConfig = true
