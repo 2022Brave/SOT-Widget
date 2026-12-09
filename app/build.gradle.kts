@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.personal.sotwidget"
-        minSdk = 35
+        minSdk = 31
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("appVersionName").orElse("1.0.0").get()

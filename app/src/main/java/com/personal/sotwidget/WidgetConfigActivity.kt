@@ -31,6 +31,16 @@ class WidgetConfigActivity : Activity() {
     private lateinit var previewCard: LinearLayout
     private lateinit var previewTime: TextView
     private var compactPreview = false
+
+    override fun onResume() {
+        super.onResume()
+        DisplayRefreshPolicy.apply(this)
+    }
+
+    override fun onPause() {
+        DisplayRefreshPolicy.clear(this)
+        super.onPause()
+    }
     private lateinit var previewLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +54,7 @@ class WidgetConfigActivity : Activity() {
             return
         }
 
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         compactPreview = provider.className == SotCompactWidgetProvider::class.java.name
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -216,6 +227,12 @@ class WidgetConfigActivity : Activity() {
             isFillViewport = true
             clipToPadding = false
             addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
         setContentView(scroll)
     }

@@ -49,7 +49,7 @@ object BatteryMonitor {
             else -> if (plugged != 0) "Dock / other" else "On battery"
         }
         return BatterySnapshot(
-            if (scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
+            if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
             plugged, status, voltage, current, temperature / 10f, health, cycles, counter, source
         )
     }

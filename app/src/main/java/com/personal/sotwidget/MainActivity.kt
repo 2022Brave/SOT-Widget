@@ -86,10 +86,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         screenResumed = true
+        DisplayRefreshPolicy.apply(this)
         previousInteractive = null
         sotReconciledAt = 0L
         ChargeTracker.syncChargingState(this)
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+        androidx.core.content.ContextCompat.registerReceiver(this, batteryReceiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         handler.removeCallbacks(tick)
         handler.post(tick)
         WidgetUpdater.refresh(this)
@@ -102,10 +104,16 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        DisplayRefreshPolicy.clear(this)
         handler.removeCallbacks(downloadPoll)
         handler.removeCallbacks(tick)
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && screenResumed) DisplayRefreshPolicy.apply(this)
     }
 
     private fun buildShell() {
@@ -503,6 +511,25 @@ class MainActivity : Activity() {
             })
         }
         host.addView(appearance, params(0, 10))
+
+        val displaySettings = settingsSection("DISPLAY & MOTION", false) { body ->
+            val highest = DisplayRefreshPolicy.prefersHighest(this)
+            settingChoice(body, "Highest available refresh rate", highest) {
+                DisplayRefreshPolicy.setPrefersHighest(this, true)
+                DisplayRefreshPolicy.apply(this)
+                showTab()
+            }
+            settingChoice(body, "System adaptive refresh rate", !highest) {
+                DisplayRefreshPolicy.setPrefersHighest(this, false)
+                DisplayRefreshPolicy.apply(this)
+                showTab()
+            }
+            val info = DisplayRefreshPolicy.snapshot(this)
+            body.addView(text("Reported display rate: " + info.currentLabel +
+                " · Highest reported at current resolution: " + info.maximumLabel, 12, primary(), false), params(10, 4))
+            body.addView(text("Android and the phone manufacturer control the final refresh rate. Battery saver, thermal limits and per-app display settings may override requests. Animations follow the system motion preference.", 11, muted(), false))
+        }
+        host.addView(displaySettings, params(0, 10))
 
         val permissions = settingsSection("PERMISSIONS & ACCESS", false) { body ->
             body.addView(action("Open Usage Access settings") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, params(8, 0))
