@@ -261,19 +261,15 @@ class MainActivity : Activity() {
         trend.addView(text("LAST 7 DAYS", 10, muted(), true))
         val total = days.sumOf { it.millis }
         metric(trend, SotCalculator.formattedTime(total), "Total screen-on time this week", 27, accent(), null)
-        val maximum = (days.maxOfOrNull { it.millis } ?: 1L).coerceAtLeast(1L)
-        days.forEach { day ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(7), 0, dp(4)) }
-            row.addView(text(day.label + "     " + SotCalculator.formattedTime(day.millis), 12, primary(), true))
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = ((day.millis * 100L) / maximum).toInt().coerceIn(0, 100)
-                progressTintList = android.content.res.ColorStateList.valueOf(accent())
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
-            }
-            row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(5) })
-            trend.addView(row)
+        if (days.isNotEmpty()) {
+            trend.addView(InteractiveTrendView(this, days.map { day ->
+                TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis),
+                    "Recorded screen-on time")
+            }, themeColors(), readableAccent()), params(10, 4))
+        } else {
+            trend.addView(text("No daily records are available.", 12, muted(), false))
         }
+        trend.addView(text("Tap a day to inspect its recorded screen time. Today is a partial day.", 11, muted(), false), params(6, 0))
         host.addView(trend, params(0, 12))
 
         val apps = card()
@@ -328,6 +324,14 @@ class MainActivity : Activity() {
         val sessions = ChargeTracker.sessions(this).filter { it.durationMs >= 60_000L && it.peakWatts > 0f }
         if (sessions.isEmpty()) history.addView(text("Completed charging sessions will appear here.", 12, muted(), false))
         val recentSessions = sessions.take(6)
+        if (recentSessions.isNotEmpty()) {
+            val dates = java.text.SimpleDateFormat("dd/MM", Locale.getDefault())
+            history.addView(InteractiveTrendView(this, recentSessions.asReversed().map { session ->
+                TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts,
+                    String.format(Locale.US, "%.1f W", session.peakWatts),
+                    SotCalculator.formattedTime(session.durationMs) + " · " + session.startLevel + "% → " + session.endLevel + "%")
+            }, themeColors(), readableAccent()), params(10, 6))
+        }
         val maxPeak = (recentSessions.maxOfOrNull { it.peakWatts } ?: 1f).coerceAtLeast(1f)
         recentSessions.forEach { session ->
             val date = java.text.SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(java.util.Date(session.startedAt))
@@ -395,6 +399,7 @@ class MainActivity : Activity() {
                     set(java.util.Calendar.MILLISECOND, 0)
                 }.timeInMillis
             }
+            val dailyPoints = mutableListOf<TrendPoint>()
             dayStarts.forEach { dayStart ->
                 val daySamples = samples.filter {
                     val sampleDay = java.util.Calendar.getInstance().apply { timeInMillis = it.timestamp }
@@ -411,6 +416,11 @@ class MainActivity : Activity() {
                     val temperatureText = if (temperatures.isNotEmpty())
                         String.format(Locale.US, "%.1f–%.1f°C", temperatures.minOrNull(), temperatures.maxOrNull())
                     else "Temperature unavailable"
+                    dailyPoints.add(TrendPoint(
+                        java.text.SimpleDateFormat("EEE", Locale.getDefault()).format(java.util.Date(dayStart)),
+                        last.level.toFloat(), last.level.toString() + "%",
+                        temperatureText + " · " + daySamples.size + " samples · Last recorded level"
+                    ))
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(0, dp(9), 0, dp(4))
@@ -432,8 +442,15 @@ class MainActivity : Activity() {
                         10, muted(), false
                     ).apply { setPadding(0, dp(4), 0, 0) })
                     trend.addView(row)
+                } else {
+                    dailyPoints.add(TrendPoint(
+                        java.text.SimpleDateFormat("EEE", Locale.getDefault()).format(java.util.Date(dayStart)),
+                        null, "No samples", "No battery reading recorded for this day"
+                    ))
                 }
             }
+            trend.addView(InteractiveTrendView(this, dailyPoints, themeColors(), readableAccent(), 100f),
+                1, params(10, 8))
             trend.addView(text(
                 "Trends use periodic device readings. Gaps can occur when Android limits background work.",
                 10, muted(), false
@@ -925,26 +942,9 @@ class MainActivity : Activity() {
         })
         dialogContent.addView(text("TOTAL USAGE · LAST 7 DAYS", 10, muted(), true))
         val daily = UsageAnalytics.dailyAppUsage(this, app.packageName)
-        daily.forEach { day ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
-            }
-            row.addView(text(day.label, 12, primary(), true), LinearLayout.LayoutParams(dp(52), -2))
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = if (app.millis > 0L) ((day.millis * 100L) / app.millis).toInt().coerceIn(0, 100) else 0
-                progressTintList = android.content.res.ColorStateList.valueOf(accent())
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
-            }
-            row.addView(bar, LinearLayout.LayoutParams(0, dp(5), 1f))
-            row.addView(text(SotCalculator.formattedTime(day.millis), 11, primary(), true).apply {
-                gravity = Gravity.END
-                setPadding(dp(10), 0, 0, 0)
-            }, LinearLayout.LayoutParams(dp(76), -2))
-            dialogContent.addView(row)
-        }
+        if (daily.isNotEmpty()) dialogContent.addView(InteractiveTrendView(this, daily.map { day ->
+            TrendPoint(day.label, day.millis.toFloat(), SotCalculator.formattedTime(day.millis), "Recorded foreground app usage")
+        }, themeColors(), readableAccent()), params(10, 8))
         android.app.AlertDialog.Builder(this)
             .setView(dialogContent)
             .setPositiveButton("App info") { _, _ ->
