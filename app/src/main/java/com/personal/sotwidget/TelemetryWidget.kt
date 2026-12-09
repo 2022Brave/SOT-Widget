@@ -22,18 +22,18 @@ object TelemetryWidget {
     fun hasWidgets(context: Context, manager: AppWidgetManager) =
         providers.any { manager.getAppWidgetIds(ComponentName(context, it.first)).isNotEmpty() }
 
-    fun refreshAll(context: Context, manager: AppWidgetManager) {
+    fun refreshAll(context: Context, manager: AppWidgetManager, data: WidgetRefreshData = WidgetRefreshData(context)) {
         providers.forEach { (provider, kind) ->
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
-            if (ids.isNotEmpty()) update(context, manager, ids, kind)
+            if (ids.isNotEmpty()) update(context, manager, ids, kind, data)
         }
     }
 
     internal fun expanded(width: Int, height: Int) = width >= 225 && height >= 220
-    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind) {
+    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind,
+               data: WidgetRefreshData = WidgetRefreshData(context)) {
         if (ids.isEmpty()) return
-        val battery = BatteryMonitor.read(context)
-        ChargeTracker.syncChargingState(context, battery)
+        val battery = data.battery
         val history by lazy { BatteryHistory.samples(context, 1).filter { it.level in 0..100 } }
         val sessions by lazy { ChargeTracker.sessions(context).sortedByDescending { it.endedAt }.take(3) }
         ids.forEach { id ->
@@ -43,7 +43,7 @@ object TelemetryWidget {
                     val large = expanded(width, height)
                     return render(context, id, kind, large, battery,
                         if (large && kind == Kind.BATTERY) history else emptyList(),
-                        if (large && kind == Kind.CHARGING) sessions else emptyList())
+                        if (large && kind == Kind.CHARGING) sessions else emptyList(), width, height)
                 }
                 @Suppress("DEPRECATION")
                 val sizes = options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -61,7 +61,7 @@ object TelemetryWidget {
     }
 
     internal fun render(context: Context, id: Int, kind: Kind, large: Boolean, battery: BatterySnapshot,
-                        history: List<BatteryHistorySample>, sessions: List<ChargeSession>): RemoteViews {
+                        history: List<BatteryHistorySample>, sessions: List<ChargeSession>, width: Int = 240, height: Int = 240): RemoteViews {
         val theme = WidgetPreferences.theme(context, id)
         val colors = SotTheme.colors(theme)
         val accent = SotTheme.readableAccent(theme, WidgetPreferences.accent(context, id))
@@ -79,26 +79,36 @@ object TelemetryWidget {
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
-            if (isCharging && powerAvailable) number(battery.powerW, "%.1f W") else "—"
+            if (!isCharging) level else if (powerAvailable) number(battery.powerW, "%.1f W") else "—"
         } else level)
+        views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
+            WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7))
         text(R.id.telemetry_status, when {
             isCharging -> "Charging · ${battery.source}"
             battery.status == BatteryManager.BATTERY_STATUS_FULL -> "Fully charged"
             battery.plugged != 0 -> "Plugged in · idle"
             else -> "On battery"
         }, colors.secondary)
-        text(R.id.telemetry_secondary, if (charging) "$level · Battery-side power" else
+        text(R.id.telemetry_secondary, if (charging) {
+            when {
+                !isCharging -> "Connect power to track charging"
+                !powerAvailable -> "$level · Power not reported"
+                else -> "$level · Battery-side power"
+            }
+        } else
             if (battery.hasTemperature) number(battery.temperatureC, "%.1f°C") + " · " + BatteryMonitor.healthLabel(battery.health) else BatteryMonitor.healthLabel(battery.health), accent)
         views.setImageViewBitmap(R.id.telemetry_gauge, gauge(battery.level, accent, colors.border))
+        views.setContentDescription(R.id.telemetry_gauge, if (battery.level in 0..100) "Battery level ${battery.level} percent" else "Battery level unavailable")
         if (large) {
             text(R.id.telemetry_details, if (charging)
                 "Session peak  " + if (ChargeTracker.isChargingSessionActive(context) && ChargeTracker.currentSessionPeak(context) > 0f)
                     number(ChargeTracker.currentSessionPeak(context), "%.1f W") else "—"
-                else "Voltage  " + if (battery.hasVoltage) number(battery.voltageV, "%.2f V") else "—", colors.secondary)
+                else "Voltage  " + if (battery.hasVoltage) number(battery.voltageV, "%.2f V") else "Not reported", colors.secondary)
             text(R.id.telemetry_history_title, if (charging) "RECENT CHARGES" else "BATTERY · LAST 24 HOURS", colors.secondary)
             val samples = history.filter { it.level in 0..100 }
-            views.setViewVisibility(R.id.telemetry_chart, if (!charging && samples.size >= 2) View.VISIBLE else View.GONE)
-            if (!charging && samples.size >= 2) {
+            val connected = samples.zipWithNext().any { (a, b) -> b.timestamp - a.timestamp in 1L..3_600_000L }
+            views.setViewVisibility(R.id.telemetry_chart, if (!charging && connected) View.VISIBLE else View.GONE)
+            if (!charging && connected) {
                 views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border))
                 views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last 24 hours")
             }
@@ -109,7 +119,7 @@ object TelemetryWidget {
                     "$start → $end  ·  " + SotCalculator.formattedTime(it.durationMs) +
                         if (it.peakWatts > 0f) "  ·  " + number(it.peakWatts, "%.1f W") else ""
                 }
-            } else if (samples.size < 2) "Not enough recorded samples" else
+            } else if (!connected) "Not enough recorded samples" else
                 "Recorded range  ${samples.minOf { it.level }}–${samples.maxOf { it.level }}%"
             text(R.id.telemetry_history, details, colors.primary)
         }
