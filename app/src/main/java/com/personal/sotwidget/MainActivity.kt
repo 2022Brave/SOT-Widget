@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var updateProgress: ProgressBar
     private lateinit var updateButton: TextView
     private var tab = 0
+    private var glassPeriod = WidgetPreferences.SINCE_MIDNIGHT
+    private var glassExpanded = false
     private var requestedAppPackage: String? = null
     private var usageRange = AnalyticsRange.recent(7)
     private var batteryRange = AnalyticsRange.recent(7)
@@ -131,6 +133,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        if (::host.isInitialized) host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.finishMotion()
         DisplayRefreshPolicy.clear(this)
         handler.removeCallbacks(downloadPoll)
         handler.removeCallbacks(tick)
@@ -279,6 +282,35 @@ class MainActivity : Activity() {
         goal.addView(text("—", 13, readableAccent(), true).apply { tag = "sot_goal" })
         c.addView(goal, params(4, 0))
         host.addView(c, params(0, 10))
+        val glass = card()
+        glass.addView(text("LIQUID GLASS / LIVE PERIODS", 10, muted(), true).apply { letterSpacing = .10f })
+        val capsule = LiquidTimeCapsule(this, themeColors(), readableAccent()).apply { tag = "glass_capsule" }
+        glass.addView(capsule, LinearLayout.LayoutParams(-1, dp(116)).apply { topMargin = dp(4) })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val hint = text("Tap the glass timer to expand", 11, muted(), false).apply { gravity = Gravity.CENTER }
+        glass.addView(hint, params(0, 6))
+        fun showPeriods() {
+            controls.removeAllViews()
+            val labels = listOf("Today", "Restart", "Charge")
+            filterStrip(controls, labels, labels[glassPeriod]) { selected ->
+                glassPeriod = labels.indexOf(selected).coerceIn(0, 2)
+                showPeriods()
+                refreshValues()
+                capsule.pulse()
+            }
+        }
+        showPeriods()
+        glass.addView(controls)
+        capsule.onExpansionChanged = { expanded ->
+            glassExpanded = expanded
+            controls.visibility = if (expanded) View.VISIBLE else View.GONE
+            hint.text = if (expanded) "Tap the capsule to collapse" else "Tap the glass timer to expand"
+            if (expanded) MotionPolicy.revealChildren(controls, 2)
+        }
+        capsule.setExpanded(glassExpanded, animate = false)
+        controls.visibility = if (glassExpanded) View.VISIBLE else View.GONE
+        hint.text = if (glassExpanded) "Tap the capsule to collapse" else "Tap the glass timer to expand"
+        host.addView(glass, params(0, 10))
         fun tile(label: String, tag: String, icon: Int, detail: String, target: Int, size: Int = 21): LinearLayout = card().apply {
             val heading = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             heading.addView(ImageView(this@MainActivity).apply {
@@ -1154,6 +1186,22 @@ class MainActivity : Activity() {
         put("sot_charge", if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
             duration(cachedChargeSot + liveDelta) else "No charge data")
         put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
+        host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.let { capsule ->
+            val chargeKnown = ChargeTracker.lastChargeEndedAt(this) > 0L
+            val label = when (glassPeriod) {
+                WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
+                WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
+                else -> "TODAY"
+            }
+            val reading = when {
+                !allowed -> "Access needed"
+                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && !chargeKnown -> "No charge data"
+                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE -> duration(cachedChargeSot + liveDelta)
+                glassPeriod == WidgetPreferences.SINCE_RESTART -> duration(cachedBootSot + liveDelta)
+                else -> duration(cachedTodaySot + liveDelta)
+            }
+            capsule.setReading(label, reading)
+        }
         val goalPercent = if (allowed) ((cachedTodaySot + liveDelta) / WidgetPreferences.goalMillis(this).toFloat() * 100f).coerceIn(0f, 100f) else 0f
         put("sot_goal", if (allowed) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
         host.findViewWithTag<GoalOrbitView>("sot_goal_orbit")?.setGoal(if (allowed) goalPercent / 100f else null)
