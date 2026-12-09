@@ -56,11 +56,27 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
                     WidgetUpdater.refresh(context)
                 }
             }
-            ACTION_REFRESH, Intent.ACTION_USER_PRESENT -> WidgetUpdater.refresh(context)
+            ACTION_SET_MODE, ACTION_REFRESH -> {
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val manager = AppWidgetManager.getInstance(context)
+                val component = manager.getAppWidgetInfo(id)?.provider
+                if (id != AppWidgetManager.INVALID_APPWIDGET_ID && component?.packageName == context.packageName &&
+                    component.className == javaClass.name) {
+                    if (intent.action == ACTION_SET_MODE) {
+                        val mode = intent.getIntExtra(EXTRA_MODE, -1)
+                        if (mode !in WidgetPreferences.SINCE_MIDNIGHT..WidgetPreferences.SINCE_FULL_CHARGE) return
+                        WidgetPreferences.setTrackingMode(context, id, mode)
+                    }
+                    SotWidgetRenderer.update(context, manager, intArrayOf(id), layoutRes, widgetKind)
+                }
+            }
+            Intent.ACTION_USER_PRESENT -> WidgetUpdater.refresh(context)
         }
     }
 
     companion object {
+        const val ACTION_SET_MODE = "com.personal.sotwidget.ACTION_SET_MODE"
+        const val EXTRA_MODE = "tracking_mode"
         const val ACTION_REFRESH = "com.personal.sotwidget.ACTION_REFRESH"
         const val ACTION_CYCLE_MODE = "com.personal.sotwidget.ACTION_CYCLE_MODE"
     }

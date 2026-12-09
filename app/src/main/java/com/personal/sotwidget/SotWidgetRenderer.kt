@@ -25,6 +25,10 @@ object SotWidgetRenderer {
         val hasAccess = SotCalculator.hasUsageAccess(context)
         val today = if (hasAccess) SotCalculator.todayMillis(context) else 0L
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        // Only expanded cards request historical analytics. Share them across
+        // responsive sizes and widget instances during this update.
+        val week by lazy { if (hasAccess) runCatching { UsageAnalytics.weekly(context) }.getOrDefault(emptyList()) else emptyList() }
+        val apps by lazy { if (hasAccess) runCatching { UsageAnalytics.topApps(context, 3) }.getOrDefault(emptyList()) else emptyList() }
         ids.forEach { id ->
             try {
             val theme = WidgetPreferences.theme(context, id)
@@ -42,9 +46,14 @@ object SotWidgetRenderer {
             val widthDp = maxOf(minWidth, maxWidth)
             val heightDp = maxOf(minHeight, maxHeight)
             fun createViews(widthDp: Int, heightDp: Int): RemoteViews {
-            // Choose the horizontal dashboard only when this concrete size is short and wide.
-            val selectedLayout = if (kind == Kind.CARD && widthDp >= 230 && heightDp in 1..115)
-                R.layout.widget_sot_wide else layout
+            if (kind == Kind.CARD) {
+                val tier = DashboardWidget.tier(widthDp, heightDp)
+                return DashboardWidget.render(context, id, tier, theme, accent, corner, mode,
+                    hasAccess, missingCharge, sot, today, interactive, battery,
+                    if (tier == DashboardWidget.Tier.EXPANDED) week else emptyList(),
+                    if (tier == DashboardWidget.Tier.EXPANDED) apps else emptyList())
+            }
+            val selectedLayout = layout
             val views = RemoteViews(context.packageName, selectedLayout)
             // Use only documented RemoteViews ImageView operations here. Reflective
             // View.setAlpha / View.setBackgroundResource calls can fail while the
@@ -77,72 +86,6 @@ object SotWidgetRenderer {
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
             val cyclePending = PendingIntent.getBroadcast(context, id + 10000, cycle, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.period_label, cyclePending)
-            if (kind == Kind.CARD) {
-                // Launcher options are reported in dp. Use the actual resize envelope
-                // to keep the 4x1 horizontal layout distinct from the 4x2 dashboard.
-                val compact = widthDp in 1..179
-                val wide = selectedLayout == R.layout.widget_sot_wide
-                val short = heightDp in 1..99 && !wide
-                val tightWide = wide && heightDp in 1..100
-                val reduced = compact || short
-                val showBattery = WidgetPreferences.showBattery(context, id)
-                val showRing = WidgetPreferences.showRing(context, id)
-                views.setViewVisibility(R.id.widget_ring, if (reduced || !showRing) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_cycle, if (reduced) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_refresh, if (reduced) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_status, if (showBattery) View.VISIBLE else View.GONE)
-                views.setViewVisibility(R.id.battery_summary, if (short || !showBattery) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_detail, if (reduced || !showBattery) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.battery_extra, if (short || tightWide || !showBattery) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.today_metric, if (short || tightWide) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.period_metric, if (short || tightWide) View.GONE else View.VISIBLE)
-                views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact || wide) 21f else 27f)
-                views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact || wide) 21f else 27f)
-                views.setTextColor(R.id.widget_title, colors.primary)
-                views.setTextColor(R.id.widget_timer_caption, colors.secondary)
-                views.setTextColor(R.id.widget_status, if (theme == WidgetPreferences.LIGHT) 0xFF087A54.toInt() else 0xFF86EFAC.toInt())
-                views.setTextColor(R.id.today_metric, colors.secondary)
-                views.setTextColor(R.id.period_metric, colors.secondary)
-                views.setTextColor(R.id.battery_summary, accent)
-                views.setTextColor(R.id.battery_detail, colors.secondary)
-                views.setTextColor(R.id.battery_extra, colors.secondary)
-                // Keep pill surfaces defined in XML; do not mutate view backgrounds
-                // through reflective RemoteViews method dispatch.
-                val sinceMode = if (mode == WidgetPreferences.SINCE_RESTART) WidgetPreferences.SINCE_RESTART else WidgetPreferences.SINCE_FULL_CHARGE
-                val sinceLabel = if (sinceMode == WidgetPreferences.SINCE_RESTART) "Since Boot" else "Since Charge"
-                val sinceValue = if (sinceMode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L) "—"
-                    else SotCalculator.formattedTime(if (hasAccess) SotCalculator.currentMillis(context, sinceMode) else 0L)
-                views.setTextViewText(R.id.today_metric, "Today  " + SotCalculator.formattedTime(today))
-                views.setTextViewText(R.id.period_metric, sinceLabel + "  " + sinceValue)
-                val line = (if (battery.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING)
-                    "CHARGING " + String.format(Locale.US, "%.1fW", battery.powerW)
-                else if (battery.plugged != 0) "PLUGGED · " + battery.level + "%"
-                else "BATTERY " + battery.level + "%") +
-                    " · PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.peakEver(context))
-                views.setTextViewText(R.id.battery_summary, line)
-                val current = if (battery.currentUa == -1) "CURRENT n/a" else String.format(Locale.US, "%.0fmA", battery.currentMa)
-                views.setTextViewText(R.id.battery_detail,
-                    String.format(Locale.US, "%.2fV", battery.voltageV) + " · " + current +
-                        " · SESSION PEAK " + String.format(Locale.US, "%.1fW", ChargeTracker.currentSessionPeak(context)))
-                val cycles = if (battery.cycleCount >= 0) "${battery.cycleCount} HW" else
-                    String.format(Locale.US, "%.1f EST", ChargeTracker.estimatedEquivalentCycles(context))
-                val temperature = if (battery.temperatureC > 0f)
-                    String.format(Locale.US, "%.1f°C", battery.temperatureC) else "TEMP n/a"
-                views.setTextViewText(R.id.battery_extra,
-                    temperature + " · HEALTH " + BatteryMonitor.healthLabel(battery.health).uppercase(Locale.US) +
-                        " · CYCLES " + cycles)
-                val chargeStatus = when (battery.status) {
-                    android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "● CHARGING"
-                    android.os.BatteryManager.BATTERY_STATUS_FULL -> "● FULL"
-                    android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "● PLUGGED · IDLE"
-                    else -> if (battery.plugged != 0) "● PLUGGED" else "● ON BATTERY"
-                }
-                views.setTextViewText(R.id.widget_status, chargeStatus)
-                val refresh = Intent(context, SotCardWidgetProvider::class.java).setAction(BaseSotWidgetProvider.ACTION_REFRESH)
-                val refreshPending = PendingIntent.getBroadcast(context, id + 20000, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                views.setOnClickPendingIntent(R.id.widget_refresh, refreshPending)
-                views.setOnClickPendingIntent(R.id.widget_cycle, cyclePending)
-            }
             val progress = if (hasAccess) (today / (8f * 60f * 60f * 1000f)).coerceIn(0f, 1f) else 0f
             if (kind != Kind.COMPACT) {
                 views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))

@@ -84,8 +84,18 @@ class MainActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+        tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
         buildShell()
         showTab()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra("open_tab")) {
+            tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
+            showTab()
+        }
     }
 
     override fun onResume() {
