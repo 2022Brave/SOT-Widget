@@ -15,7 +15,7 @@ class AndroidCompatibilityTest {
     @Test fun launcherLayoutsInflateAcrossSupportedAndroidVersions() {
         val app = RuntimeEnvironment.getApplication()
         for (layout in listOf(R.layout.widget_sot_compact, R.layout.widget_sot_ring,
-            R.layout.widget_sot_card, R.layout.widget_sot_wide, R.layout.widget_dashboard_small,
+            R.layout.widget_sot_card, R.layout.widget_sot_wide, R.layout.widget_sot_ring_wide, R.layout.widget_dashboard_small,
             R.layout.widget_dashboard_standard, R.layout.widget_dashboard_expanded)) {
             val root = RemoteViews(app.packageName, layout).apply(app, AppWidgetHostView(app))
             assertEquals(R.id.widget_root, root.id)

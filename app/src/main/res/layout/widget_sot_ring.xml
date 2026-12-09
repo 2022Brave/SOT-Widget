@@ -1,98 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:clickable="true"
-    android:focusable="true">
-        <ImageView
-        android:id="@+id/widget_background"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:src="@drawable/bg_widget_amoled_rounded"
-        android:scaleType="fitXY"
-        android:contentDescription="@null" />
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="9dp">
-
-
-        <FrameLayout
-            android:id="@+id/widget_ring_container"
-            android:layout_width="78dp"
-            android:layout_height="78dp">
-
-            <ImageView
-                android:id="@+id/widget_ring"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="Progress towards the eight-hour daily screen-time goal"
-                android:scaleType="fitCenter" />
-
-            <TextView
-                android:id="@+id/widget_ring_center"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="—"
-                android:textColor="#FFFFFF"
-                android:textSize="19sp"
-                android:textStyle="bold" />
-        </FrameLayout>
-
-        <Chronometer
-            android:id="@+id/time_value"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:fontFamily="sans-serif-medium"
-            android:fontFeatureSettings="tnum"
-            android:format="%s"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="00:00:00"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/time_placeholder"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="—"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/period_label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:letterSpacing="0.08"
-            android:maxLines="1"
-            android:paddingTop="3dp"
-            android:text="TODAY · 8H GOAL"
-            android:textColor="#00D9F5"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_goal_label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="8H DAILY GOAL"
-            android:textColor="#8793A1"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_background" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/bg_widget_amoled_rounded" android:scaleType="fitXY" android:contentDescription="@null"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal" android:padding="8dp">
+<FrameLayout android:id="@+id/widget_ring_container" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_gravity="center">
+<ImageView android:id="@+id/widget_ring" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Daily goal progress"/>
+<TextView android:id="@+id/widget_ring_center" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:fontFamily="sans-serif-medium" android:text="—" android:textSize="23sp" android:textColor="#FFFFFF"/>
+</FrameLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:layout_marginTop="4dp"><TextView android:id="@+id/period_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TODAY · SINCE MIDNIGHT" android:textColor="#FFFFFF" android:textSize="10sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="center"/><Chronometer android:id="@+id/time_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:format="%s" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:gravity="center" android:includeFontPadding="false" android:maxLines="1" android:textSize="22sp" android:textColor="#FFFFFF"/>
+<TextView android:id="@+id/time_placeholder" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant access" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="center" android:visibility="gone"/><TextView android:id="@+id/widget_goal_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="of 8h daily goal" android:textColor="#FFFFFF" android:textSize="11sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="center"/><TextView android:id="@+id/ring_today" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Today —" android:textColor="#FFFFFF" android:textSize="11sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="center" android:visibility="gone" android:layout_marginTop="3dp"/><TextView android:id="@+id/ring_battery" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Battery —" android:textColor="#FFFFFF" android:textSize="11sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:gravity="center" android:visibility="gone" android:layout_marginTop="3dp"/></LinearLayout>
+</LinearLayout>
 </FrameLayout>

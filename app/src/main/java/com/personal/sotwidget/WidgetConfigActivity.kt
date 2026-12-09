@@ -145,7 +145,7 @@ class WidgetConfigActivity : Activity() {
             isChecked = WidgetPreferences.showBattery(this@WidgetConfigActivity, widgetId)
         }
         showRingToggle = CheckBox(this).apply {
-            text = "Show progress ring"
+            text = "Show daily goal visualization"
             textSize = 13f
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
