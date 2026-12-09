@@ -37,6 +37,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_card" />
         </receiver>
+        <receiver android:name=".BatteryInsightsWidgetProvider" android:label="SOT Battery Insights" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_battery" />
+        </receiver>
+        <receiver android:name=".ChargingInsightsWidgetProvider" android:label="SOT Charging Live" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_charging" />
+        </receiver>
         <receiver android:name=".BootChargeReceiver" android:enabled="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
