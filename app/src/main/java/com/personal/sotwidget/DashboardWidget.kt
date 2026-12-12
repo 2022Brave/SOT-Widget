@@ -54,7 +54,7 @@ object DashboardWidget {
             v.setOnClickPendingIntent(view, PendingIntent.getBroadcast(context, id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
-        v.setImageViewResource(R.id.widget_background, SotTheme.widgetBackground(theme, corner))
+        v.setImageViewResource(R.id.widget_background, SotTheme.widgetBackground(theme, corner, WidgetPreferences.glassFinish(context, id)))
         v.setInt(R.id.widget_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.period_label, SotCalculator.modeLabel(mode), accent)
         action(R.id.period_label, BaseSotWidgetProvider.ACTION_CYCLE_MODE)

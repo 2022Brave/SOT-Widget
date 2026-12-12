@@ -82,12 +82,35 @@ object WidgetPreferences {
     fun setShowRing(context: Context, widgetId: Int, value: Boolean) {
         prefs(context).edit().putBoolean(widgetShowRingKey(widgetId), value).apply()
     }
+    const val GLASS_STANDARD = 0
+    const val GLASS_CLEAR = 1
+    const val GLASS_SMOKED = 2
+    private fun glassFinishKey(id: Int) = "widget_glass_finish_$id"
+    fun glassFinish(context: Context, id: Int) = prefs(context).getInt(glassFinishKey(id), GLASS_STANDARD).coerceIn(GLASS_STANDARD, GLASS_SMOKED)
+    fun setGlassFinish(context: Context, id: Int, finish: Int) {
+        prefs(context).edit().putInt(glassFinishKey(id), finish.coerceIn(GLASS_STANDARD, GLASS_SMOKED)).apply()
+    }
+    private fun chargeStyleKey(widgetId: Int) = "widget_charge_style_$widgetId"
+    private fun chargeArtKey(widgetId: Int) = "widget_charge_art_$widgetId"
+    fun chargingStyleOverride(context: Context, widgetId: Int): ChargingStyle? =
+        ChargingStyle.values().firstOrNull { it.name == prefs(context).getString(chargeStyleKey(widgetId), null) }
+    fun chargingStyle(context: Context, widgetId: Int): ChargingStyle =
+        chargingStyleOverride(context, widgetId) ?: ChargingExperience.style(context)
+    fun setChargingStyle(context: Context, widgetId: Int, style: ChargingStyle?) {
+        prefs(context).edit().apply {
+            if (style == null) remove(chargeStyleKey(widgetId)) else putString(chargeStyleKey(widgetId), style.name)
+        }.apply()
+    }
+    fun showChargingArtwork(context: Context, widgetId: Int) = prefs(context).getBoolean(chargeArtKey(widgetId), true)
+    fun setShowChargingArtwork(context: Context, widgetId: Int, show: Boolean) {
+        prefs(context).edit().putBoolean(chargeArtKey(widgetId), show).apply()
+    }
     fun clearWidget(context: Context, widgetId: Int) {
         prefs(context).edit()
             .remove(widgetModeKey(widgetId)).remove(widgetOpacityKey(widgetId))
             .remove(widgetThemeKey(widgetId)).remove(widgetAccentKey(widgetId))
             .remove(widgetCornerKey(widgetId)).remove(widgetShowBatteryKey(widgetId))
-            .remove(widgetShowRingKey(widgetId)).apply()
+            .remove(widgetShowRingKey(widgetId)).remove(chargeStyleKey(widgetId)).remove(chargeArtKey(widgetId)).remove(glassFinishKey(widgetId)).apply()
     }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LUMINOUS)).apply() }

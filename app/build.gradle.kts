@@ -3,6 +3,24 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Resolve each pinned SDK separately (Gradle would otherwise select only the highest
+// version of the same module). These are test-only artifacts, never APK dependencies.
+val robolectricSdkVersions = listOf(
+    "12-robolectric-7732740-i7",
+    "13-robolectric-9030017-i7",
+    "15-robolectric-12650502-i7"
+)
+val robolectricRuntimes = robolectricSdkVersions.map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric-runtimes")
+val prepareRobolectricRuntimes = tasks.register<Sync>("prepareRobolectricRuntimes") {
+    from(robolectricRuntimes)
+    into(robolectricDir)
+}
+
 android {
     namespace = "com.personal.sotwidget"
     compileSdk = 35
@@ -47,10 +65,12 @@ android {
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
-    // Robolectric fetches its Android runtime outside Gradle dependency resolution.
-    // Use Maven Central's canonical endpoint instead of the rate-limited repo1 host.
+    // Gradle resolves and caches the runtime jars before tests, instead of
+    // allowing every test sandbox to retry Maven Central independently.
     testOptions.unitTests.all {
-        it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        it.dependsOn(prepareRobolectricRuntimes)
+        it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+        it.systemProperty("robolectric.offline", "true")
     }
 
     buildFeatures {
