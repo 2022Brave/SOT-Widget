@@ -219,7 +219,8 @@ class MainActivity : Activity() {
     }
 
     private fun showTab() {
-        root.setBackgroundColor(themeColors().canvas)
+        root.background = if (isGlass()) GlassAppearance.backdrop(themeColors(), accent()) else
+            android.graphics.drawable.ColorDrawable(themeColors().canvas)
         headline.text = listOf("Your screen time", "Your app usage", "Charging insights", "Battery health", "Make it yours")[tab]
         headline.setTextColor(primary())
         eyebrow.setTextColor(readableAccent())
@@ -244,6 +245,7 @@ class MainActivity : Activity() {
         analyticsJob?.cancel(true)
         host.removeAllViews()
         navigation.setPalette(themeColors(), accent())
+        navigation.setGlassEnabled(isGlass())
         navigation.selectTab(tab, previousTab >= 0 && previousTab != tab)
         val tabs = navigation
         for (i in 0 until tabs.childCount) {
@@ -283,7 +285,7 @@ class MainActivity : Activity() {
 
     private fun overviewPage() {
         val c = card()
-        c.background = android.graphics.drawable.GradientDrawable(
+        c.background = if (isGlass()) glassSurface(26) else android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             intArrayOf(panel(), themeColors().canvas)
         ).apply { cornerRadius = dp(26).toFloat(); setStroke(dp(1), border()) }
@@ -396,6 +398,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
             setPalette(themeColors(), accent())
+            setGlassEnabled(true)
         } else LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         choices.forEach { item ->
             val active = selected == item
@@ -970,6 +973,18 @@ class MainActivity : Activity() {
             })
         }
         host.addView(appearance, params(0, 10))
+        val glassSettings = settingsSection("LIQUID GLASS OPTICS", false) { body ->
+            val supported = android.os.Build.VERSION.SDK_INT >= 33
+            val enhanced = GlassAppearance.enhanced(this)
+            body.addView(text(if (supported) "Native optical shading · Android 13+" else
+                "Compatible Canvas shading · Android 12", 13, primary(), true))
+            if (supported) {
+                settingChoice(body, "Enhanced optics", enhanced) { GlassAppearance.setEnhanced(this, true); showTab() }
+                settingChoice(body, "Lightweight glass", !enhanced) { GlassAppearance.setEnhanced(this, false); showTab() }
+            }
+            body.addView(text("Applies to the Liquid Glass app theme. Refraction and colour dispersion sample a generated optical field, not wallpaper or other apps. Battery saver and unsupported renderers use lightweight shading.", 11, muted(), false), params(8, 0))
+        }
+        host.addView(glassSettings, params(0, 10))
 
         val displaySettings = settingsSection("DISPLAY & MOTION", false) { body ->
             val motion = MotionPolicy.prefersMotion(this)
@@ -1592,11 +1607,8 @@ class MainActivity : Activity() {
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(15), dp(16), dp(15))
-        background = if (WidgetPreferences.theme(this@MainActivity) == WidgetPreferences.LIQUID_GLASS) {
-            android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF202E3C.toInt(), 0xFF0D141D.toInt())
-            ).apply { cornerRadius = dp(21).toFloat(); setStroke(dp(1), 0x66FFFFFF) }
+        background = if (isGlass()) {
+            glassSurface(21)
         } else if (WidgetPreferences.theme(this@MainActivity) == WidgetPreferences.LUMINOUS) {
             android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF25203C.toInt(), panel())).apply { cornerRadius = dp(21).toFloat(); setStroke(dp(1), border()) }
@@ -1609,7 +1621,11 @@ class MainActivity : Activity() {
     }
     private fun action(title: String, click: () -> Unit) = text(title, 13, Color.BLACK, true).apply {
         gravity = Gravity.CENTER; setPadding(dp(12), dp(13), dp(12), dp(13))
-        background = ripple(accent(), 15, accent()); minimumHeight = dp(48); isFocusable = true; setOnClickListener { click() }
+        background = if (isGlass()) android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33FFFFFF), glassSurface(15, true), shape(Color.WHITE, 15, Color.WHITE))
+        else ripple(accent(), 15, accent())
+        minimumHeight = dp(48); isFocusable = true; setOnClickListener { click() }
+        if (isGlass()) ConnectedCardMotion.installPress(this)
     }
     private fun separator(parent: LinearLayout) {
         parent.addView(View(this).apply { setBackgroundColor(border()) }, LinearLayout.LayoutParams(-1, dp(1)).apply {
@@ -1627,6 +1643,9 @@ class MainActivity : Activity() {
     private fun params(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply {
         topMargin = dp(top); bottomMargin = dp(bottom)
     }
+    private fun isGlass() = WidgetPreferences.theme(this) == WidgetPreferences.LIQUID_GLASS
+    private fun glassSurface(radius: Int, tinted: Boolean = false) =
+        GlassSurfaceDrawable(this, themeColors(), accent(), dp(radius).toFloat(), tinted)
     private fun isLight() = WidgetPreferences.theme(this) == WidgetPreferences.LIGHT
     private fun themeColors() = SotTheme.colors(WidgetPreferences.theme(this))
     private fun panel() = themeColors().panel

@@ -19,8 +19,23 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     private var target = 0
     private var animator: ValueAnimator? = null
     private var initialized = false
+    private var glass = false
+    private var rail: GlassSurfaceDrawable? = null
+    private var lens: GlassSurfaceDrawable? = null
+    fun setGlassEnabled(enabled: Boolean) {
+        glass = enabled
+        if (enabled) rebuildGlass() else { rail = null; lens = null }
+        invalidate()
+    }
+    private fun rebuildGlass() {
+        val d = resources.displayMetrics.density
+        rail = GlassSurfaceDrawable(context, colors, accent, 23*d, false)
+        lens = GlassSurfaceDrawable(context, colors, accent, 17*d, true)
+    }
     fun setPalette(value: SotTheme.Colors, tint: Int) {
-        colors=value; accent=tint; refreshTints(); invalidate()
+        colors=value; accent=tint
+        if(glass) rebuildGlass()
+        refreshTints(); invalidate()
     }
     fun selectTab(index: Int, animate: Boolean) {
         if(index !in 0 until childCount) return
@@ -51,6 +66,10 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     }
     override fun dispatchDraw(canvas: Canvas) {
         val d=resources.displayMetrics.density
+        if(width<=0 || height<=0) { super.dispatchDraw(canvas); return }
+        if(glass) {
+            rail?.let { it.setBounds(0,0,width,height); it.draw(canvas) }
+        } else {
         rect.set(.5f*d,.5f*d,width-.5f*d,height-.5f*d)
         paint.style=Paint.Style.FILL
         paint.shader=LinearGradient(0f,0f,width.toFloat().coerceAtLeast(1f),height.toFloat().coerceAtLeast(1f),
@@ -58,6 +77,7 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         canvas.drawRoundRect(rect,23*d,23*d,paint)
         paint.shader=null; paint.style=Paint.Style.STROKE; paint.color=colors.border; paint.strokeWidth=d
         canvas.drawRoundRect(rect,23*d,23*d,paint)
+        }
         if(childCount>0) {
             val pos=position.coerceIn(0f,(childCount-1).toFloat())
             val a=pos.toInt()
@@ -67,6 +87,12 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
             rect.set(left.left+(right.left-left.left)*t,left.top.toFloat(),
                 left.right+(right.right-left.right)*t,left.bottom.toFloat())
             if(rect.width()>0f && rect.height()>0f) {
+                if(glass) {
+                    lens?.let {
+                        it.setBounds(rect.left.toInt(),rect.top.toInt(),rect.right.toInt(),rect.bottom.toInt())
+                        it.draw(canvas)
+                    }
+                } else {
                 paint.style=Paint.Style.FILL
                 paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
                     intArrayOf(mix(accent,0xFFFFFFFF.toInt(),.32f),accent,mix(accent,0xFF000000.toInt(),.12f)),
@@ -74,6 +100,7 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
                 canvas.drawRoundRect(rect,17*d,17*d,paint)
                 paint.shader=null; paint.style=Paint.Style.STROKE; paint.strokeWidth=d; paint.color=0x66FFFFFF
                 canvas.drawRoundRect(rect,17*d,17*d,paint)
+                }
             }
         }
         super.dispatchDraw(canvas)
