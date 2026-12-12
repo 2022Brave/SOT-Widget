@@ -1,0 +1,81 @@
+package com.personal.sotwidget
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.widget.LinearLayout
+
+/** One moving selection surface, rather than independently animated navigation buttons. */
+class GlassNavigation(context: Context) : LinearLayout(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private var colors = SotTheme.colors(WidgetPreferences.AMOLED)
+    private var accent = SotTheme.accent(WidgetPreferences.ACCENT_CYAN)
+    private var position = 0f
+    private var target = 0
+    private var animator: ValueAnimator? = null
+    private var initialized = false
+    fun setPalette(value: SotTheme.Colors, tint: Int) {
+        colors=value; accent=tint; invalidate()
+    }
+    fun selectTab(index: Int, animate: Boolean) {
+        if(index !in 0 until childCount) return
+        if(initialized && target==index) return
+        target=index
+        animator?.cancel()
+        val from=position
+        if(!initialized || !animate || !MotionPolicy.enabled(context) || !isAttachedToWindow) {
+            position=index.toFloat(); initialized=true; invalidate(); return
+        }
+        animator=ValueAnimator.ofFloat(from,index.toFloat()).apply {
+            duration=360L; interpolator=MotionPolicy.easing
+            addUpdateListener { position=it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+    fun finishMotion() {
+        animator?.cancel(); animator=null; position=target.toFloat(); invalidate()
+    }
+    override fun dispatchDraw(canvas: Canvas) {
+        val d=resources.displayMetrics.density
+        rect.set(.5f*d,.5f*d,width-.5f*d,height-.5f*d)
+        paint.style=Paint.Style.FILL
+        paint.shader=LinearGradient(0f,0f,width.toFloat().coerceAtLeast(1f),height.toFloat().coerceAtLeast(1f),
+            intArrayOf(colors.panel,colors.canvas,colors.panel),null,Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect,23*d,23*d,paint)
+        paint.shader=null; paint.style=Paint.Style.STROKE; paint.color=colors.border; paint.strokeWidth=d
+        canvas.drawRoundRect(rect,23*d,23*d,paint)
+        if(childCount>0) {
+            val pos=position.coerceIn(0f,(childCount-1).toFloat())
+            val a=pos.toInt()
+            val b=(a+1).coerceAtMost(childCount-1)
+            val t=pos-a
+            val left=getChildAt(a); val right=getChildAt(b)
+            rect.set(left.left+(right.left-left.left)*t,left.top.toFloat(),
+                left.right+(right.right-left.right)*t,left.bottom.toFloat())
+            if(rect.width()>0f && rect.height()>0f) {
+                paint.style=Paint.Style.FILL
+                paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+                    intArrayOf(mix(accent,0xFFFFFFFF.toInt(),.32f),accent,mix(accent,0xFF000000.toInt(),.12f)),
+                    floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(rect,17*d,17*d,paint)
+                paint.shader=null; paint.style=Paint.Style.STROKE; paint.strokeWidth=d; paint.color=0x66FFFFFF
+                canvas.drawRoundRect(rect,17*d,17*d,paint)
+            }
+        }
+        super.dispatchDraw(canvas)
+    }
+    override fun onDetachedFromWindow() { finishMotion(); super.onDetachedFromWindow() }
+    internal fun selectedTab() = target
+    internal fun indicatorPosition() = position
+    companion object {
+        private fun mix(a:Int,b:Int,t:Float):Int {
+            fun channel(shift:Int)=((((a shr shift) and 255)*(1-t)+((b shr shift) and 255)*t).toInt() and 255) shl shift
+            return (0xFF shl 24) or channel(16) or channel(8) or channel(0)
+        }
+    }
+}

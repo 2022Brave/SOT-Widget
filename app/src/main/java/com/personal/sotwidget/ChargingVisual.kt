@@ -126,6 +126,8 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     private var style=ChargingStyle.WIDGET_PULSE
     private var reading=ChargingReading(-1,ChargingState.UNPLUGGED,null,"")
     private var foreground=false
+    private var showcase=false
+    fun setShowcase(value: Boolean) { showcase=value; invalidate() }
     private var started=0L
     private var pulseUntil=0L
     private val visibleRect=Rect()
@@ -156,7 +158,9 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
         val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
         artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
-        if(animate) postInvalidateDelayed(33L)
+        // Full-screen showcase follows the display's frame clock; the small dashboard
+        // uses a lower draw cadence to conserve energy. Both stop when hidden.
+        if(animate) { if(showcase) postInvalidateOnAnimation() else postInvalidateDelayed(33L) }
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); invalidate() }
     override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if(isVisible) invalidate() }

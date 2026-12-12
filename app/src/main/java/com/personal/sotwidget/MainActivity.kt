@@ -23,7 +23,10 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var host: LinearLayout
-    private lateinit var navigation: LinearLayout
+    private lateinit var navigation: GlassNavigation
+    private var chargingDialog: android.app.Dialog? = null
+    private var chargingFullVisual: ChargingVisual? = null
+    private var chargingFullStatus: TextView? = null
     private var renderedTab = -1
     private var pageGeneration = 0
     private val analyticsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -137,6 +140,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        chargingDialog?.dismiss()
+        if (::navigation.isInitialized) navigation.finishMotion()
         chargeSounds?.close(); chargeSounds = null
         if (::host.isInitialized) {
             host.findViewWithTag<ChargingVisual>("charge_visual")?.setForeground(false)
@@ -175,7 +180,7 @@ class MainActivity : Activity() {
         status = text("Live device telemetry", 12, muted(), false)
         header.addView(status)
         root.addView(header)
-        navigation = LinearLayout(this).apply {
+        navigation = GlassNavigation(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(3), dp(5), dp(3), dp(5))
         }
@@ -229,7 +234,8 @@ class MainActivity : Activity() {
         pageGeneration++
         analyticsJob?.cancel(true)
         host.removeAllViews()
-        navigation.background = shape(panel(), 23, border())
+        navigation.setPalette(themeColors(), accent())
+        navigation.selectTab(tab, previousTab >= 0 && previousTab != tab)
         val tabs = navigation
         for (i in 0 until tabs.childCount) {
             val item = tabs.getChildAt(i) as TextView
@@ -238,10 +244,10 @@ class MainActivity : Activity() {
             item.setTextColor(tint)
             item.compoundDrawables.forEach { it?.setTint(tint) }
             MotionPolicy.reset(item)
-            if (active && previousTab >= 0 && previousTab != tab) MotionPolicy.pop(item)
             item.isSelected = active
             item.contentDescription = item.text.toString() + if (active) ", selected" else ""
-            item.background = ripple(if (active) accent() else panel(), 17, if (active) accent() else panel())
+            item.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22888888), null, shape(Color.WHITE, 17, Color.WHITE))
         }
         when (tab) {
             1 -> appsPage()
@@ -571,6 +577,83 @@ class MainActivity : Activity() {
         host.addView(apps)
     }
 
+    /** User-initiated immersive mode; no overlay or background launch permission. */
+    private fun openChargingDisplay() {
+        if (!screenResumed || chargingDialog?.isShowing == true) return
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(themeColors().canvas)
+        }
+        content.addView(text("SOT / LIVE ENERGY", 11, readableAccent(), true).apply { letterSpacing = .15f })
+        val title = text(ChargingExperience.style(this).label, 27, primary(), true)
+        content.addView(title, params(10, 0))
+        val reading = text("", 14, muted(), true).apply { gravity = Gravity.CENTER }
+        chargingFullStatus = reading
+        content.addView(reading, params(8, 0))
+        val visual = ChargingVisual(this, themeColors(), readableAccent()).apply {
+            setStyle(ChargingExperience.style(this@MainActivity))
+            setReading(ChargingReading.from(BatteryMonitor.read(this@MainActivity)))
+            setForeground(true)
+            setShowcase(true)
+        }
+        chargingFullVisual = visual
+        content.addView(visual, LinearLayout.LayoutParams(-1, 0, 1f))
+        val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderChoices() {
+            choices.removeAllViews()
+            filterStrip(choices, ChargingStyle.values().map { it.label }, ChargingExperience.style(this).label) { label ->
+                val style = ChargingStyle.values().first { it.label == label }
+                ChargingExperience.setStyle(this, style)
+                title.text = style.label
+                visual.setStyle(style)
+                visual.pulse()
+                host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
+                renderChoices()
+                WidgetUpdater.refresh(this)
+                chargeSounds?.play(ChargingEvent.PREVIEW)
+            }
+        }
+        renderChoices()
+        content.addView(choices)
+        content.addView(text("Live device readings · Battery-side power", 11, muted(), false), params(6, 12))
+        content.addView(action("Close charging display") { dialog.dismiss() })
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(dp(20) + bars.left, dp(18) + bars.top, dp(20) + bars.right, dp(18) + bars.bottom)
+            insets
+        }
+        dialog.setContentView(content)
+        dialog.window?.let { w ->
+            WindowCompat.setDecorFitsSystemWindows(w, false)
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.statusBarColor = themeColors().canvas
+            w.navigationBarColor = themeColors().canvas
+            WindowCompat.getInsetsController(w, content).apply {
+                isAppearanceLightStatusBars = isLight()
+                isAppearanceLightNavigationBars = isLight()
+            }
+        }
+        chargingDialog = dialog
+        dialog.setOnDismissListener {
+            visual.setForeground(false)
+            chargingFullVisual = null
+            chargingFullStatus = null
+            chargingDialog = null
+            if (screenResumed && tab == 2) showTab()
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        // Honor the same display refresh request on this visible window.
+        dialog.window?.let { w -> w.attributes = w.attributes.apply {
+            preferredDisplayModeId = window.attributes.preferredDisplayModeId
+            preferredRefreshRate = window.attributes.preferredRefreshRate
+        } }
+        refreshValues()
+    }
+
     private fun chargingPage() {
         val s = BatteryMonitor.read(this)
         val live = card()
@@ -597,6 +680,7 @@ class MainActivity : Activity() {
         }
         refreshStyleChoices()
         live.addView(styles)
+        live.addView(action("Open full-screen charging") { openChargingDisplay() }, params(8, 5))
         live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
         metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
         metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
@@ -1230,6 +1314,10 @@ class MainActivity : Activity() {
             setForeground(screenResumed)
         }
         host.findViewWithTag<ChargingVisual>("charge_style_preview")?.setForeground(screenResumed)
+        chargingFullVisual?.setReading(ChargingReading.from(b))
+        chargingFullVisual?.setForeground(screenResumed)
+        chargingFullStatus?.text = ChargingReading.from(b).stateText + " · " +
+            if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Temperature unavailable"
         status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
