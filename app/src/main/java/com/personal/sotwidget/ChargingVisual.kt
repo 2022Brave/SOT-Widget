@@ -207,6 +207,15 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     fun setShowcase(value: Boolean) { showcase=value; invalidate() }
     private var started=0L
     private var pulseUntil=0L
+    private var framePending=false
+    private val frameCallback = Runnable {
+        framePending=false
+        if(foreground && isAttachedToWindow && isShown) invalidate()
+    }
+    private fun cancelFrame() {
+        removeCallbacks(frameCallback)
+        framePending=false
+    }
     private val visibleRect=Rect()
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES }
     fun setStyle(value: ChargingStyle) { style=value; updateDescription(); invalidate() }
@@ -219,27 +228,46 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     private fun updateDescription() { contentDescription="${style.label}. Battery ${reading.levelText}. ${reading.stateText}. ${reading.powerText}" }
     fun setForeground(value: Boolean) {
-        if(foreground==value) { if(value) invalidate(); return }
+        if(foreground==value) return
         foreground=value
         if(value) { started=SystemClock.elapsedRealtime(); invalidate() }
-        else { pulseUntil=0L; invalidate() }
+        else { pulseUntil=0L; cancelFrame(); invalidate() }
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
+    fun refreshRenderPolicy() {
+        if(foreground && isShown && hasWindowFocus() && !framePending) invalidate()
+    }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now=SystemClock.elapsedRealtime()
+        val thermal=runCatching { power.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+        val hz=ChargingFramePolicy.targetHz(showcase,ChargingFramePolicy.mode(context),
+            display?.refreshRate ?: 60f,thermal,power.isPowerSaveMode,MotionPolicy.enabled(context))
         val animate=foreground && isShown && windowVisibility==VISIBLE && hasWindowFocus() &&
-            getGlobalVisibleRect(visibleRect) && !power.isPowerSaveMode && MotionPolicy.enabled(context) &&
+            getGlobalVisibleRect(visibleRect) && hz>0 &&
             (reading.state==ChargingState.CHARGING || now<pulseUntil)
         val phase=if(animate) ((now-started).coerceAtLeast(0L)%2400L)/2400f else 0f
         // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
         val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
         artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
-        // Full-screen showcase follows the display's frame clock; the small dashboard
-        // uses a lower draw cadence to conserve energy. Both stop when hidden.
-        if(animate) { if(showcase) postInvalidateOnAnimation() else postInvalidateDelayed(33L) }
+        // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
+        if(animate) {
+            if(hz >= (display?.refreshRate ?: 60f).toInt()) {
+                cancelFrame(); postInvalidateOnAnimation()
+            } else if(!framePending) {
+                framePending=true
+                postDelayed(frameCallback,ChargingFramePolicy.intervalMs(hz))
+            }
+        } else cancelFrame()
     }
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); invalidate() }
-    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if(isVisible) invalidate() }
-    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; super.onDetachedFromWindow() }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(!hasWindowFocus) cancelFrame()
+        invalidate()
+    }
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if(isVisible) invalidate() else cancelFrame()
+    }
+    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); super.onDetachedFromWindow() }
 }

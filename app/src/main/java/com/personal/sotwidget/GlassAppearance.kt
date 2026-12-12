@@ -102,15 +102,27 @@ class GlassSurfaceDrawable(
         private var width=-1
         private var height=-1
         private var corner=-1f
+        private var previousPanel: Int? = null
+        private var previousTint: Int? = null
+        private var previousTinted: Boolean? = null
         fun shader(w: Int,h: Int,r: Float,panel: Int,tint: Int,tinted: Boolean): Shader {
             if(w!=width || h!=height || r!=corner) {
                 width=w; height=h; corner=r
                 runtime.setFloatUniform("size",w.toFloat(),h.toFloat())
                 runtime.setFloatUniform("radius",r)
             }
-            runtime.setFloatUniform("base",Color.red(panel)/255f,Color.green(panel)/255f,Color.blue(panel)/255f)
-            runtime.setFloatUniform("accent",Color.red(tint)/255f,Color.green(tint)/255f,Color.blue(tint)/255f)
-            runtime.setFloatUniform("tinted",if(tinted) 1f else 0f)
+            if(previousPanel!=panel) {
+                runtime.setFloatUniform("base",Color.red(panel)/255f,Color.green(panel)/255f,Color.blue(panel)/255f)
+                previousPanel=panel
+            }
+            if(previousTint!=tint) {
+                runtime.setFloatUniform("accent",Color.red(tint)/255f,Color.green(tint)/255f,Color.blue(tint)/255f)
+                previousTint=tint
+            }
+            if(previousTinted!=tinted) {
+                runtime.setFloatUniform("tinted",if(tinted) 1f else 0f)
+                previousTinted=tinted
+            }
             return runtime
         }
     }

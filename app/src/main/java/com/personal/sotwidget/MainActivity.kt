@@ -1049,6 +1049,15 @@ class MainActivity : Activity() {
             settingChoice(body, "Reduced motion", !motion) { MotionPolicy.setPrefersMotion(this, false); showTab() }
             body.addView(text("Motion also respects Android's system animation setting.", 11, muted(), false), params(5, 8))
             separator(body)
+            body.addView(text("CHARGING RENDERING", 10, muted(), true))
+            ChargingFramePolicy.Mode.values().forEach { mode ->
+                settingChoice(body, mode.label, ChargingFramePolicy.mode(this)==mode) {
+                    ChargingFramePolicy.setMode(this,mode)
+                    showTab()
+                }
+            }
+            body.addView(text("Balanced limits full-screen drawing to 60 fps; efficiency mode uses 30 fps. Display-rate mode follows supported refresh rates up to 144 fps. Dashboard artwork is capped at 30 fps. Severe heat or battery saver stops continuous charging motion.", 11, muted(), false), params(5,8))
+            separator(body)
             val highest = DisplayRefreshPolicy.prefersHighest(this)
             settingChoice(body, "Highest available refresh rate", highest) {
                 DisplayRefreshPolicy.setPrefersHighest(this, true)
@@ -1482,15 +1491,26 @@ class MainActivity : Activity() {
             val event = chargeEvents.update(b)
             if (event != null) chargeSounds?.play(event)
         }
+        val chargingReading = ChargingReading.from(b)
         host.findViewWithTag<ChargingVisual>("charge_visual")?.apply {
-            setReading(ChargingReading.from(b))
+            setReading(chargingReading)
             setForeground(screenResumed)
+            refreshRenderPolicy()
         }
-        host.findViewWithTag<ChargingVisual>("charge_style_preview")?.setForeground(screenResumed)
-        chargingFullVisual?.setReading(ChargingReading.from(b))
-        chargingFullVisual?.setForeground(screenResumed)
-        chargingFullStatus?.text = ChargingReading.from(b).stateText + " · " +
-            if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Temperature unavailable"
+        host.findViewWithTag<ChargingVisual>("charge_style_preview")?.apply {
+            setForeground(screenResumed)
+            refreshRenderPolicy()
+        }
+        chargingFullVisual?.apply {
+            setReading(chargingReading)
+            setForeground(screenResumed)
+            refreshRenderPolicy()
+        }
+        chargingFullStatus?.let { view ->
+            val next = chargingReading.stateText + " · " +
+                if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Temperature unavailable"
+            if(view.text.toString()!=next) view.text=next
+        }
         status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
