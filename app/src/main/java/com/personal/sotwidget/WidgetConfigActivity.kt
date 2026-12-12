@@ -36,6 +36,8 @@ class WidgetConfigActivity : Activity() {
     private lateinit var previewSurface: View
     private var telemetryPreview: String? = null
     private var chargingStyleGroup: RadioGroup? = null
+    private var dashboardFocusGroup: RadioGroup? = null
+    private var dashboardFocusLabel: TextView? = null
     private var chargingArtToggle: CheckBox? = null
     private var chargingArtPreview: android.widget.ImageView? = null
 
@@ -204,6 +206,18 @@ class WidgetConfigActivity : Activity() {
         opacityContent.addView(opacitySlider)
         root.addView(section("TRANSPARENCY", opacityContent), params(0, 12))
 
+        if (previewKind == "card") {
+            val group = makeRadioGroup(listOf("Balanced · trends and apps" to WidgetPreferences.DASHBOARD_BALANCED,
+                "Trends · larger weekly chart" to WidgetPreferences.DASHBOARD_TRENDS,
+                "Apps · more room for app usage" to WidgetPreferences.DASHBOARD_APPS),
+                WidgetPreferences.dashboardFocus(this,widgetId))
+            dashboardFocusGroup=group
+            val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; addView(group) }
+            dashboardFocusLabel=TextView(this).apply { textSize=12f; setTextColor(Color.LTGRAY) }
+                .also { content.addView(it) }
+            root.addView(section("EXPANDED DASHBOARD CONTENT",content),params(0,10))
+            group.setOnCheckedChangeListener { _,_ -> renderPreview() }
+        }
         if (previewKind == "charging") {
             val art = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val group = makeRadioGroup(listOf("Follow app style" to 0) +
@@ -262,6 +276,7 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setGlassFinish(this@WidgetConfigActivity, widgetId, selected(glassFinishGroup, WidgetPreferences.GLASS_STANDARD))
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
+                dashboardFocusGroup?.let { WidgetPreferences.setDashboardFocus(this@WidgetConfigActivity,widgetId,selected(it,0)) }
                 chargingStyleGroup?.let { group ->
                     WidgetPreferences.setChargingStyle(this@WidgetConfigActivity, widgetId,
                         ChargingStyle.values().getOrNull(selected(group, 0) - 1))
@@ -376,6 +391,13 @@ class WidgetConfigActivity : Activity() {
         }
         for (id in listOf(R.id.widget_ring, R.id.snapshot_goal_ring)) {
             previewSurface.findViewById<android.widget.ImageView>(id)?.setImageBitmap(sampleGraphic(true, .71f, accent, colors.border))
+        }
+        dashboardFocusGroup?.let { group ->
+            dashboardFocusLabel?.text=when(selected(group,0)) {
+                WidgetPreferences.DASHBOARD_TRENDS -> "Expanded size: weekly chart takes the available space; tap it for analytics."
+                WidgetPreferences.DASHBOARD_APPS -> "Expanded size: app list uses the available space; tap an app for details."
+                else -> "Expanded size: weekly summary and app list share the available space."
+            }
         }
         chargingArtPreview?.let { image ->
             val show = chargingArtToggle?.isChecked == true

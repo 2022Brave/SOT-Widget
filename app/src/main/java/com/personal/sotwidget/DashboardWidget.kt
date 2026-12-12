@@ -101,7 +101,14 @@ object DashboardWidget {
             val maximum = week.maxOfOrNull { it.millis }?.coerceAtLeast(1L) ?: 1L
             val fractions = week.map { it.millis.toFloat() / maximum }
             // Short expanded sizes prioritize at least one complete app row over a cramped chart.
-            val showChart = week.isNotEmpty() && (height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
+            val focus=WidgetPreferences.dashboardFocus(context,id)
+            val showTrends=focus!=WidgetPreferences.DASHBOARD_APPS
+            val showApps=focus!=WidgetPreferences.DASHBOARD_TRENDS
+            val showChart = showTrends && week.isNotEmpty() &&
+                (!showApps || height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
+            v.setViewVisibility(R.id.dashboard_chart_title,if(showTrends) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_chart_total,if(showTrends) View.VISIBLE else View.GONE)
+            if(!showApps) v.setViewLayoutHeight(R.id.dashboard_chart,100f,android.util.TypedValue.COMPLEX_UNIT_DIP)
             v.setViewVisibility(R.id.dashboard_chart, if (showChart) View.VISIBLE else View.GONE)
             if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors))
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
@@ -110,9 +117,10 @@ object DashboardWidget {
             text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
             v.setContentDescription(R.id.dashboard_chart_total, "Weekly recorded screen time. Open app analytics.")
             text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
-            v.setViewVisibility(R.id.dashboard_apps, if (apps.isEmpty()) View.VISIBLE else View.GONE)
-            v.setViewVisibility(R.id.dashboard_app_list, if (apps.isEmpty()) View.GONE else View.VISIBLE)
-            if (apps.isNotEmpty()) {
+            v.setViewVisibility(R.id.dashboard_apps_title,if(showApps) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_apps, if (showApps && apps.isEmpty()) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_app_list, if (showApps && apps.isNotEmpty()) View.VISIBLE else View.GONE)
+            if (showApps && apps.isNotEmpty()) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
                 val max = apps.maxOf { it.millis }.coerceAtLeast(1L)
                 apps.take(12).forEachIndexed { index, app ->
