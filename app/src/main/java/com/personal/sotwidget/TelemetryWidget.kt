@@ -78,7 +78,7 @@ object TelemetryWidget {
         val powerAvailable = battery.hasPower
         val level = if (battery.level in 0..100) "${battery.level}%" else "—"
         val charging = kind == Kind.CHARGING
-        views.setImageViewResource(R.id.telemetry_background, SotTheme.widgetBackground(theme, WidgetPreferences.corner(context, id)))
+        views.setImageViewResource(R.id.telemetry_background, SotTheme.widgetBackground(theme, WidgetPreferences.corner(context, id), WidgetPreferences.glassFinish(context, id)))
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
@@ -147,7 +147,7 @@ object TelemetryWidget {
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_tab", if (charging) 2 else 3)
-            data = android.net.Uri.parse("sotwidget://telemetry/$id")
+            this.data = android.net.Uri.parse("sotwidget://telemetry/$id")
         }
         val openPending = PendingIntent.getActivity(context, id, open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -155,7 +155,7 @@ object TelemetryWidget {
         if (large) {
             val artPending = if (charging) PendingIntent.getActivity(context, id,
                 Intent(open).apply {
-                    data = android.net.Uri.parse("sotwidget://charging-showcase/$id")
+                    this.data = android.net.Uri.parse("sotwidget://charging-showcase/$id")
                     putExtra("charging_showcase_style", chargingStyle.name)
                 }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) else openPending
             views.setOnClickPendingIntent(R.id.telemetry_chart, artPending)

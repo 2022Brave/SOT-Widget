@@ -26,6 +26,8 @@ class WidgetConfigActivity : Activity() {
     private lateinit var themeGroup: RadioGroup
     private lateinit var accentGroup: RadioGroup
     private lateinit var cornerGroup: RadioGroup
+    private lateinit var glassFinishGroup: RadioGroup
+    private lateinit var glassFinishSection: LinearLayout
     private lateinit var showBatteryToggle: CheckBox
     private lateinit var showRingToggle: CheckBox
     private lateinit var previewCard: LinearLayout
@@ -143,6 +145,16 @@ class WidgetConfigActivity : Activity() {
             "Pill" to WidgetPreferences.CORNER_PILL
         ), WidgetPreferences.corner(this, widgetId), root)
 
+        glassFinishGroup = makeRadioGroup(listOf("Classic glass" to WidgetPreferences.GLASS_STANDARD,
+            "Clear crystal" to WidgetPreferences.GLASS_CLEAR, "Smoked prism" to WidgetPreferences.GLASS_SMOKED),
+            WidgetPreferences.glassFinish(this, widgetId))
+        glassFinishSection = section("LIQUID GLASS FINISH", glassFinishGroup)
+        glassFinishSection.addView(TextView(this).apply {
+            text = "Clear glass works best on dark wallpapers. Use smoked glass or higher opacity for more contrast. Launcher glass is translucent, not live wallpaper refraction."
+            textSize = 12f; setTextColor(Color.LTGRAY)
+        })
+        root.addView(glassFinishSection, params(0, 10))
+
         val visibility = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
@@ -222,6 +234,7 @@ class WidgetConfigActivity : Activity() {
         themeGroup.setOnCheckedChangeListener(listener)
         accentGroup.setOnCheckedChangeListener(listener)
         cornerGroup.setOnCheckedChangeListener(listener)
+        glassFinishGroup.setOnCheckedChangeListener(listener)
         showBatteryToggle.setOnCheckedChangeListener { _, _ -> renderPreview() }
         showRingToggle.setOnCheckedChangeListener { _, _ -> renderPreview() }
         renderPreview()
@@ -246,6 +259,7 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setCorner(this@WidgetConfigActivity, widgetId,
                     selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
+                WidgetPreferences.setGlassFinish(this@WidgetConfigActivity, widgetId, selected(glassFinishGroup, WidgetPreferences.GLASS_STANDARD))
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
                 chargingStyleGroup?.let { group ->
@@ -335,12 +349,13 @@ class WidgetConfigActivity : Activity() {
     private fun renderPreview() {
         if (!::previewCard.isInitialized || !::opacitySlider.isInitialized) return
         val theme = selected(themeGroup, WidgetPreferences.AMOLED)
+        glassFinishSection.visibility = if (theme == WidgetPreferences.LIQUID_GLASS) View.VISIBLE else View.GONE
         val accent = SotTheme.readableAccent(theme, selected(accentGroup, WidgetPreferences.ACCENT_CYAN))
         val corner = if (compactPreview) WidgetPreferences.CORNER_PILL else selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED)
         val colors = SotTheme.colors(theme)
         val backgroundId = if (telemetryPreview == null) R.id.widget_background else R.id.telemetry_background
         previewSurface.findViewById<android.widget.ImageView>(backgroundId)?.apply {
-            setImageResource(SotTheme.widgetBackground(theme, corner))
+            setImageResource(SotTheme.widgetBackground(theme, corner, selected(glassFinishGroup, WidgetPreferences.GLASS_STANDARD)))
             imageAlpha = (opacitySlider.progress + 35) * 255 / 100
         }
         fun tint(view: View) {

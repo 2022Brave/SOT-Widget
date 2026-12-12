@@ -11,6 +11,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 35])
 class TelemetryWidgetTest {
+    @Test fun glassFinishesArePerWidgetAndRespectTheme() {
+        val app = RuntimeEnvironment.getApplication()
+        WidgetPreferences.setGlassFinish(app,601,WidgetPreferences.GLASS_CLEAR)
+        assertEquals(WidgetPreferences.GLASS_CLEAR,WidgetPreferences.glassFinish(app,601))
+        assertEquals(WidgetPreferences.GLASS_STANDARD,WidgetPreferences.glassFinish(app,602))
+        assertEquals(R.drawable.bg_widget_clear_glass_pill,SotTheme.widgetBackground(WidgetPreferences.LIQUID_GLASS,WidgetPreferences.CORNER_PILL,WidgetPreferences.GLASS_CLEAR))
+        assertEquals(R.drawable.bg_widget_smoked_glass_rounded,SotTheme.widgetBackground(WidgetPreferences.LIQUID_GLASS,WidgetPreferences.CORNER_ROUNDED,WidgetPreferences.GLASS_SMOKED))
+        assertEquals(SotTheme.widgetBackground(WidgetPreferences.AMOLED,WidgetPreferences.CORNER_PILL),
+            SotTheme.widgetBackground(WidgetPreferences.AMOLED,WidgetPreferences.CORNER_PILL,WidgetPreferences.GLASS_CLEAR))
+        WidgetPreferences.clearWidget(app,601)
+        assertEquals(WidgetPreferences.GLASS_STANDARD,WidgetPreferences.glassFinish(app,601))
+    }
     @Test fun widgetStyleOverridesAreIndependentAndClearable() {
         val app = RuntimeEnvironment.getApplication()
         ChargingExperience.setStyle(app, ChargingStyle.WIDGET_PULSE)

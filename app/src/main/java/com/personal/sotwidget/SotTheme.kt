@@ -34,7 +34,22 @@ object SotTheme {
             else -> 0xFF006B80.toInt()
         }
 
-    fun widgetBackground(theme: Int, corner: Int): Int = when (theme) {
+    fun widgetBackground(theme: Int, corner: Int, finish: Int = WidgetPreferences.GLASS_STANDARD): Int {
+        if (theme == WidgetPreferences.LIQUID_GLASS) {
+            when (finish) {
+                WidgetPreferences.GLASS_CLEAR -> return when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_clear_glass_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_clear_glass_pill
+                    else -> R.drawable.bg_widget_clear_glass_rounded
+                }
+                WidgetPreferences.GLASS_SMOKED -> return when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_smoked_glass_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_smoked_glass_pill
+                    else -> R.drawable.bg_widget_smoked_glass_rounded
+                }
+            }
+        }
+        return when (theme) {
         WidgetPreferences.LIGHT -> when (corner) {
             WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_light_soft
             WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_light_pill
@@ -59,6 +74,7 @@ object SotTheme {
             WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_amoled_soft
             WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_amoled_pill
             else -> R.drawable.bg_widget_amoled_rounded
+        }
         }
     }
 }
