@@ -4,7 +4,8 @@ import android.content.Context
 import android.os.BatteryManager
 
 enum class ChargingStyle(val label: String) {
-    WIDGET_PULSE("Widget Pulse"), SUPERCAR_HMI("Supercar HMI"), LIQUID_ENERGY("Liquid Energy")
+    WIDGET_PULSE("Widget Pulse"), SUPERCAR_HMI("Supercar HMI"), LIQUID_ENERGY("Liquid Energy"),
+    CRYSTAL_CHARGE("Crystal Charge"), PRISM_FLOW("Prism Flow"), LIQUID_CORE("Liquid Core")
 }
 enum class ChargingState { UNPLUGGED, CONNECTED, CHARGING, FULL }
 data class ChargingReading(val level: Int, val state: ChargingState, val watts: Float?, val source: String) {
