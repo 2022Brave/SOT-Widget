@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private var chargingFullVisual: ChargingVisual? = null
     private var chargingFullStatus: TextView? = null
     private var renderedTab = -1
+    private var previousPalette: Pair<Int, Int>? = null
+    private var paletteAnimator: android.animation.ValueAnimator? = null
     private var pendingOrigin: android.graphics.Rect? = null
     private var connectedTarget: View? = null
     private val expandedBatterySections = mutableSetOf<String>()
@@ -163,6 +165,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        paletteAnimator?.end(); paletteAnimator = null
         connectedTarget?.let { MotionPolicy.reset(it) }; connectedTarget = null
         if (::host.isInitialized) android.transition.TransitionManager.endTransitions(host)
         chargingDialog?.dismiss()
@@ -239,11 +242,37 @@ class MainActivity : Activity() {
     }
 
     private fun showTab() {
-        root.background = if (isGlass()) GlassAppearance.backdrop(themeColors(), accent()) else
+        val currentPalette = WidgetPreferences.theme(this) to WidgetPreferences.accent(this)
+        val oldPalette = previousPalette
+        previousPalette = currentPalette
+        paletteAnimator?.end(); paletteAnimator = null
+        val nextBackdrop = if (isGlass()) GlassAppearance.backdrop(themeColors(), accent()) else
             android.graphics.drawable.ColorDrawable(themeColors().canvas)
+        val paletteMotion = oldPalette != null && oldPalette != currentPalette &&
+            PaletteMotion.canBlend(oldPalette.first, currentPalette.first) && screenResumed && MotionPolicy.enabled(this)
+        if (paletteMotion && oldPalette != null) {
+            val oldColors = SotTheme.colors(oldPalette.first)
+            val oldAccent = SotTheme.accent(oldPalette.second)
+            val oldBackdrop = if (oldPalette.first == WidgetPreferences.LIQUID_GLASS)
+                GlassAppearance.backdrop(oldColors, oldAccent) else android.graphics.drawable.ColorDrawable(oldColors.canvas)
+            root.background = android.graphics.drawable.TransitionDrawable(arrayOf(oldBackdrop, nextBackdrop)).apply {
+                isCrossFadeEnabled = true
+                startTransition(280)
+            }
+        } else root.background = nextBackdrop
         headline.text = listOf("Your screen time", "Your app usage", "Charging insights", "Battery health", "Make it yours")[tab]
         headline.setTextColor(primary())
         eyebrow.setTextColor(readableAccent())
+        if (paletteMotion && oldPalette != null) {
+            val oldAccent = SotTheme.readableAccent(oldPalette.first, oldPalette.second)
+            val nextAccent = readableAccent()
+            paletteAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 280L
+                interpolator = MotionPolicy.easing
+                addUpdateListener { eyebrow.setTextColor(PaletteMotion.blend(oldAccent, nextAccent, it.animatedValue as Float)) }
+                start()
+            }
+        }
         status.setTextColor(muted())
         window.statusBarColor = themeColors().canvas
         window.navigationBarColor = window.statusBarColor
@@ -480,11 +509,13 @@ class MainActivity : Activity() {
                 datePicker.maxDate = at(maximum)
                 datePicker.minDate = at(first)
                 show()
+                if (isGlass()) GlassDialogs.apply(this@MainActivity, this)
             }
         }, range.first.year, range.first.monthValue - 1, range.first.dayOfMonth)
         start.setTitle("Start date")
         start.datePicker.maxDate = at(today)
         start.show()
+        if (isGlass()) GlassDialogs.apply(this, start)
     }
 
     private fun appsPage() {
@@ -967,6 +998,7 @@ class MainActivity : Activity() {
                     }
                 }
                 dialog.show()
+                if (isGlass()) GlassDialogs.apply(this, dialog)
             }, params(8, 0))
         }
         host.addView(goal, params(0, 10))
@@ -1118,11 +1150,28 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content(body)
         body.visibility = if (currentExpanded) View.VISIBLE else View.GONE
+        fun updateHeader(show: Boolean) {
+            header.isSelected = show
+            header.contentDescription = title + if (show) ", collapse" else ", expand"
+            indicator.text = if (show) "−" else "+"
+        }
+        updateHeader(currentExpanded)
         header.setOnClickListener {
             val show = body.visibility != View.VISIBLE
             settingsExpanded[title] = show
+            if (MotionPolicy.enabled(this) && host.isAttachedToWindow) {
+                android.transition.TransitionManager.endTransitions(host)
+                android.transition.TransitionManager.beginDelayedTransition(host,
+                    android.transition.TransitionSet().apply {
+                        ordering = android.transition.TransitionSet.ORDERING_TOGETHER
+                        addTransition(android.transition.ChangeBounds())
+                        addTransition(android.transition.Fade().addTarget(body))
+                        duration = 280L
+                        interpolator = MotionPolicy.easing
+                    })
+            }
             body.visibility = if (show) View.VISIBLE else View.GONE
-            indicator.text = if (show) "−" else "+"
+            updateHeader(show)
         }
         section.addView(header)
         section.addView(body)
@@ -1139,7 +1188,10 @@ class MainActivity : Activity() {
         parent.addView(text((if (selected) "●  " else "○  ") + title, 13,
             if (selected) accent() else primary(), true).apply {
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = shape(if (selected) 0x2222D3E8 else panel(), 12, border())
+            background = shape(if (selected) androidx.core.graphics.ColorUtils.setAlphaComponent(accent(), 34) else panel(), 12, border())
+            isFocusable = true
+            isSelected = selected
+            contentDescription = title + if (selected) ", selected" else ""
             setOnClickListener { action() }
         }, params(6, 0))
     }
