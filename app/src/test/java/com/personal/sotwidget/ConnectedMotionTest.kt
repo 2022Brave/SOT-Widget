@@ -11,6 +11,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[31,35])
 class ConnectedMotionTest {
+    @Test fun connectedScaleIsBoundedAndHandlesUnmeasuredViews() {
+        assertEquals(.5f, ConnectedCardMotion.scale(100,200),0f)
+        assertEquals(1f, ConnectedCardMotion.scale(100,0),0f)
+        assertEquals(.22f, ConnectedCardMotion.scale(1,1000),0f)
+        assertEquals(1.6f, ConnectedCardMotion.scale(1000,1),0f)
+    }
     @Test fun reducedMotionNavigationSnapsAndRejectsInvalidSelection() {
         val app=RuntimeEnvironment.getApplication()
         MotionPolicy.setPrefersMotion(app,false)

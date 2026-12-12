@@ -11,7 +11,9 @@ import android.view.Gravity
 /** A selectable line chart; missing observations break the line, never interpolate. */
 class InteractiveLineChart(context: Context, private val points: List<TrendPoint>,
     private val colors: SotTheme.Colors, private val accent: Int, fixedMaximum: Float? = null) : LinearLayout(context) {
-    private val maximum = (fixedMaximum ?: points.mapNotNull { it.value }.maxOrNull() ?: 1f).coerceAtLeast(1f)
+    private val finite = points.mapNotNull { it.value?.takeIf { v -> v.isFinite() } }
+    private val minimum = if (fixedMaximum == null) minOf(0f, finite.minOrNull() ?: 0f) else 0f
+    private val maximum = (fixedMaximum ?: finite.maxOrNull() ?: 1f).coerceAtLeast(minimum + 1f)
     private var reveal = 1f
     private var revealAnimator: android.animation.ValueAnimator? = null
     private var entered = false
@@ -43,7 +45,7 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
             val w = (width - 2 * pad).coerceAtLeast(1f)
             val h = (height - 2 * pad).coerceAtLeast(1f)
             fun x(i: Int) = pad + w * i / (points.size - 1).coerceAtLeast(1)
-            fun y(v: Float) = pad + h * (1 - (v / maximum).coerceIn(0f, 1f))
+            fun y(v: Float) = pad + h * (1 - ((v - minimum) / (maximum - minimum)).coerceIn(0f, 1f))
             paint.color = colors.border; paint.strokeWidth = 1f
             for (i in 0..4) canvas.drawLine(pad, pad + h * i / 4, pad + w, pad + h * i / 4, paint)
             canvas.save()
@@ -51,14 +53,14 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
             paint.color = accent; paint.strokeWidth = 3 * resources.displayMetrics.density; paint.strokeCap = Paint.Cap.ROUND
             for (i in 1 until points.size) {
                 val a = points[i - 1].value; val b = points[i].value
-                if (a != null && b != null) canvas.drawLine(x(i - 1), y(a), x(i), y(b), paint)
+                if (a != null && b != null && a.isFinite() && b.isFinite()) canvas.drawLine(x(i - 1), y(a), x(i), y(b), paint)
             }
-            points.forEachIndexed { i, p -> p.value?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else 2 * resources.displayMetrics.density, paint) } }
+            points.forEachIndexed { i, p -> p.value?.takeIf { it.isFinite() }?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else 2 * resources.displayMetrics.density, paint) } }
             canvas.restore()
             if (selected in points.indices) {
                 paint.color = colors.secondary; paint.strokeWidth = resources.displayMetrics.density
                 canvas.drawLine(x(selected), pad, x(selected), pad + h, paint)
-                points[selected].value?.let {
+                points[selected].value?.takeIf { it.isFinite() }?.let {
                     paint.color = accent
                     canvas.drawCircle(x(selected), y(it), 5 * resources.displayMetrics.density, paint)
                 }

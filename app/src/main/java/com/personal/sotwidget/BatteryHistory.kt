@@ -44,7 +44,7 @@ object BatteryHistory {
         val meaningfulChange = lastTime == 0L ||
             lastPlugged != plugged ||
             abs(lastLevel - snapshot.level) >= 1 ||
-            (lastTemperature >= 0f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
+            (snapshot.hasTemperature && lastTemperature in -30f..100f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
         // This fast path runs on the live one-second tracker tick. Avoid parsing the
         // stored history unless a sample is actually due.
         if (lastTime > 0L && now - lastTime < SAMPLE_INTERVAL_MS && !meaningfulChange) return
@@ -55,7 +55,7 @@ object BatteryHistory {
         val sample = BatteryHistorySample(
             timestamp = now,
             level = snapshot.level,
-            temperatureC = snapshot.temperatureC,
+            temperatureC = if (snapshot.hasTemperature) snapshot.temperatureC else -273.15f,
             voltageV = snapshot.voltageV,
             currentMa = snapshot.currentMa,
             powerW = snapshot.powerW,
@@ -73,7 +73,7 @@ object BatteryHistory {
             array.put(JSONObject().apply {
                 put("time", item.timestamp)
                 put("level", item.level)
-                put("temp", item.temperatureC.toDouble())
+                put("temp", if (item.temperatureC.isFinite()) item.temperatureC.toDouble() else -273.15)
                 put("voltage", item.voltageV.toDouble())
                 put("current", item.currentMa.toDouble())
                 put("power", item.powerW.toDouble())

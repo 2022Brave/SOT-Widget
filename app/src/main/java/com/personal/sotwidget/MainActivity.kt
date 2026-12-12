@@ -28,6 +28,9 @@ class MainActivity : Activity() {
     private var chargingFullVisual: ChargingVisual? = null
     private var chargingFullStatus: TextView? = null
     private var renderedTab = -1
+    private var pendingOrigin: android.graphics.Rect? = null
+    private var connectedTarget: View? = null
+    private val expandedBatterySections = mutableSetOf<String>()
     private var pageGeneration = 0
     private val analyticsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var analyticsJob: java.util.concurrent.Future<*>? = null
@@ -140,6 +143,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         screenResumed = false
+        connectedTarget?.let { MotionPolicy.reset(it) }; connectedTarget = null
+        if (::host.isInitialized) android.transition.TransitionManager.endTransitions(host)
         chargingDialog?.dismiss()
         if (::navigation.isInitialized) navigation.finishMotion()
         chargeSounds?.close(); chargeSounds = null
@@ -226,6 +231,10 @@ class MainActivity : Activity() {
             isAppearanceLightNavigationBars = isLight()
         }
         val previousTab = renderedTab
+        val origin = pendingOrigin
+        pendingOrigin = null
+        connectedTarget?.let { MotionPolicy.reset(it) }; connectedTarget = null
+        android.transition.TransitionManager.endTransitions(host)
         MotionPolicy.reset(host)
         headline.animate().cancel()
         headline.alpha = 1f
@@ -240,15 +249,13 @@ class MainActivity : Activity() {
         for (i in 0 until tabs.childCount) {
             val item = tabs.getChildAt(i) as TextView
             val active = i == tab
-            val tint = if (active) Color.BLACK else muted()
-            item.setTextColor(tint)
-            item.compoundDrawables.forEach { it?.setTint(tint) }
             MotionPolicy.reset(item)
             item.isSelected = active
             item.contentDescription = item.text.toString() + if (active) ", selected" else ""
             item.background = android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x22888888), null, shape(Color.WHITE, 17, Color.WHITE))
         }
+        navigation.refreshTints()
         when (tab) {
             1 -> appsPage()
             2 -> chargingPage()
@@ -260,7 +267,14 @@ class MainActivity : Activity() {
         if (renderedTab != tab) {
             (host.parent as? ScrollView)?.scrollTo(0, 0)
             MotionPolicy.enter(headline, if (previousTab >= 0 && tab < previousTab) -8f else 8f, 0L, horizontal = true)
-            MotionPolicy.revealChildren(host)
+            if (origin != null && MotionPolicy.enabled(this) && host.childCount > 0) {
+                val destination = host.getChildAt(0)
+                connectedTarget = destination
+                // One actual destination surface grows from the tapped tile's visible bounds.
+                // The new page remains native and accessible; no screenshot is retained.
+                ConnectedCardMotion.enter(destination, origin) { connectedTarget === destination && screenResumed }
+                MotionPolicy.revealChildren(host, 5, from = 1)
+            } else MotionPolicy.revealChildren(host)
             renderedTab = tab
         } else {
             MotionPolicy.revealChildren(host, 5)
@@ -339,7 +353,11 @@ class MainActivity : Activity() {
             addView(text(detail, 11, muted(), false))
             if (target >= 0) {
                 isClickable = true; isFocusable = true
-                setOnClickListener { tab = target; showTab() }
+                ConnectedCardMotion.installPress(this)
+                setOnClickListener {
+                    pendingOrigin = ConnectedCardMotion.visibleBounds(this)
+                    tab = target; showTab()
+                }
             }
         }
         fun pair(left: View, right: View) {
@@ -358,7 +376,10 @@ class MainActivity : Activity() {
         history.addView(text("EXPLORE YOUR ACTIVITY", 10, muted(), true))
         history.addView(text("Usage trends & app breakdown", 20, primary(), true), params(8, 6))
         history.addView(text("Hourly activity, daily history and app distribution", 12, muted(), false))
-        history.addView(action("Open usage analytics") { tab = 1; showTab() }, params(12, 0))
+        history.addView(action("Open usage analytics") {
+            pendingOrigin = ConnectedCardMotion.visibleBounds(history)
+            tab = 1; showTab()
+        }, params(12, 0))
         host.addView(history, params(0, 10))
         if (!SotCalculator.hasUsageAccess(this)) {
             val access = card()
@@ -780,19 +801,68 @@ class MainActivity : Activity() {
     private fun batteryPage() {
         val s = BatteryMonitor.read(this)
         val c = card()
-        c.addView(text("BATTERY CONDITION", 10, muted(), true))
-        metric(c, "—", "Current battery level", 34, accent(), "battery_level")
-        metric(c, "—", "Health status reported by Android", 19, primary(), "battery_health")
-        metric(c, "—", "Battery temperature", 19, primary(), "battery_temp")
-        metric(c, "—", "Charging cycles (device-reported)", 19, primary(), "battery_cycles")
-        metric(c, "—", "Estimated equivalent full cycles", 19, primary(), "battery_cycles_est")
-        metric(c, "—", "Remaining charge counter", 19, primary(), "battery_counter")
-        c.addView(text("Battery health percentage is not a standard public Android reading. Device-reported cycle count is shown when available. Otherwise, estimated equivalent cycles are calculated from accumulated battery percentage discharged (100% discharged = 1 cycle). This estimate is approximate and depends on background sampling.", 11, muted(), false).apply { setPadding(0, dp(10), 0, 0) })
+        c.addView(text("BATTERY CONDITION", 10, muted(), true).apply { letterSpacing = .10f })
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val values = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        metric(values, "—", "Current battery level", 36, readableAccent(), "battery_level")
+        metric(values, "—", "Reported condition", 16, primary(), "battery_health")
+        hero.addView(values, LinearLayout.LayoutParams(0, -2, 1f))
+        val ring = GoalOrbitView(this, themeColors(), readableAccent()).apply { tag = "battery_level_orbit" }
+        hero.addView(ring, LinearLayout.LayoutParams(dp(88), dp(88)))
+        c.addView(hero, params(8, 0))
         host.addView(c, params(0, 12))
-        val note = card()
-        note.addView(text("HOW TO READ THESE NUMBERS", 10, muted(), true))
-        note.addView(text("• Health is a hardware-reported condition, not remaining capacity.\n• Device cycle count is hardware-reported; equivalent cycles are estimated from discharge.\n• Estimated cycles can undercount when Android restricts background sampling.\n• Charge counter is remaining charge, not rated design capacity.\n• Temperature is reported in degrees Celsius.", 12, primary(), false))
-        host.addView(note, params(0, 12))
+        fun insight(key: String, title: String, summary: String, tag: String, detail: (LinearLayout) -> Unit) {
+            val surface = card()
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            content.addView(text(title, 11, muted(), true))
+            content.addView(text("—", 23, primary(), true).apply { this.tag = tag; fontFeatureSettings = "tnum" }, params(6, 2))
+            content.addView(text(summary, 11, muted(), false))
+            head.addView(content, LinearLayout.LayoutParams(0, -2, 1f))
+            val chevron = text("⌄", 24, readableAccent(), true).apply { gravity = Gravity.CENTER }
+            head.addView(chevron, LinearLayout.LayoutParams(dp(44), dp(48)))
+            surface.addView(head)
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            detail(body)
+            surface.addView(body, params(8, 0))
+            fun display(expanded: Boolean) {
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                chevron.rotation = if (expanded) 180f else 0f
+                head.contentDescription = title + if (expanded) ", collapse details" else ", expand details"
+                head.isSelected = expanded
+            }
+            display(key in expandedBatterySections)
+            head.isClickable = true; head.isFocusable = true
+            head.setOnClickListener {
+                val expanding = key !in expandedBatterySections
+                if (expanding) expandedBatterySections.add(key) else expandedBatterySections.remove(key)
+                if (MotionPolicy.enabled(this)) {
+                    android.transition.TransitionManager.endTransitions(host)
+                    android.transition.TransitionManager.beginDelayedTransition(host,
+                        android.transition.TransitionSet().apply {
+                            ordering = android.transition.TransitionSet.ORDERING_TOGETHER
+                            addTransition(android.transition.ChangeBounds())
+                            addTransition(android.transition.Fade().addTarget(body))
+                            duration = 320L
+                            interpolator = MotionPolicy.easing
+                        })
+                }
+                display(expanding)
+            }
+            host.addView(surface, params(0, 10))
+        }
+        insight("thermal", "THERMAL & ELECTRICAL", "Tap for sensor details", "battery_temp") { body ->
+            metric(body, "—", "Battery voltage", 20, primary(), "battery_voltage_live")
+            metric(body, "—", "Reported current magnitude", 20, primary(), "battery_current_live")
+            body.addView(text("Measurements are reported by Android; unavailable sensors are not treated as zero.", 11, muted(), false), params(6, 0))
+        }
+        insight("cycles", "CYCLE HISTORY", "Device-reported cycle count", "battery_cycles") { body ->
+            metric(body, "—", "Estimated equivalent full cycles", 20, primary(), "battery_cycles_est")
+            body.addView(text("Equivalent cycles are estimated from sampled discharge. Background restrictions can cause undercounting.", 11, muted(), false), params(6, 0))
+        }
+        insight("capacity", "REMAINING CHARGE", "Battery charge counter", "battery_counter") { body ->
+            body.addView(text("The charge counter is remaining charge, not rated design capacity. Android does not reliably expose battery health percentage to ordinary apps.", 12, muted(), false))
+        }
 
         host.addView(rangeControls(batteryRange) { batteryRange = it; showTab() }, params(0, 12))
         val trend = card()
@@ -806,8 +876,8 @@ class MainActivity : Activity() {
             }
             val observedHours = drain.sumOf { (a, b) -> b.timestamp - a.timestamp } / 3_600_000.0
             val value: Float? = when (batteryMetric) {
-                "Temperature" -> readings.map { it.temperatureC }.filter { it > 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-                "Voltage" -> readings.map { it.voltageV }.filter { it > 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                "Temperature" -> readings.map { it.temperatureC }.filter { it.isFinite() && it in -30f..100f && it != 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                "Voltage" -> readings.map { it.voltageV }.filter { it.isFinite() && it in 2f..20f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
                 "Drain" -> if (observedHours > 0) (drain.sumOf { (a, b) -> (a.level - b.level).coerceAtLeast(0) } / observedHours).toFloat() else null
                 else -> readings.lastOrNull()?.level?.toFloat()
             }
@@ -1380,7 +1450,13 @@ class MainActivity : Activity() {
         put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
         put("peak_ever", ChargeTracker.peakEver(this).takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
         put("peak_session", ChargeTracker.currentSessionPeak(this).takeIf { start > 0L && it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
-        put("battery_level", if (b.level >= 0) b.level.toString() + "%" else "—")
+        put("battery_level", if (b.level in 0..100) b.level.toString() + "%" else "—")
+        host.findViewWithTag<GoalOrbitView>("battery_level_orbit")?.apply {
+            setGoal(if (b.level in 0..100) b.level / 100f else null)
+            contentDescription = if (b.level in 0..100) "Battery level ${b.level} percent" else "Battery level unavailable"
+        }
+        put("battery_voltage_live", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
+        put("battery_current_live", if (b.hasCurrent) String.format(Locale.US, "%.0f mA", b.currentMa) else "Unavailable")
         put("battery_health", BatteryMonitor.healthLabel(b.health))
         put("battery_temp", if (b.hasTemperature) String.format(Locale.US, "%.1f °C", b.temperatureC) else "Unavailable")
         put("battery_cycles", if (b.cycleCount >= 0) b.cycleCount.toString() else "Not exposed")

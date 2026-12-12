@@ -20,7 +20,7 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     private var animator: ValueAnimator? = null
     private var initialized = false
     fun setPalette(value: SotTheme.Colors, tint: Int) {
-        colors=value; accent=tint; invalidate()
+        colors=value; accent=tint; refreshTints(); invalidate()
     }
     fun selectTab(index: Int, animate: Boolean) {
         if(index !in 0 until childCount) return
@@ -29,16 +29,25 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         animator?.cancel()
         val from=position
         if(!initialized || !animate || !MotionPolicy.enabled(context) || !isAttachedToWindow) {
-            position=index.toFloat(); initialized=true; invalidate(); return
+            position=index.toFloat(); initialized=true; refreshTints(); invalidate(); return
         }
         animator=ValueAnimator.ofFloat(from,index.toFloat()).apply {
             duration=360L; interpolator=MotionPolicy.easing
-            addUpdateListener { position=it.animatedValue as Float; invalidate() }
+            addUpdateListener { position=it.animatedValue as Float; refreshTints(); invalidate() }
             start()
         }
     }
     fun finishMotion() {
-        animator?.cancel(); animator=null; position=target.toFloat(); invalidate()
+        animator?.cancel(); animator=null; position=target.toFloat(); refreshTints(); invalidate()
+    }
+    fun refreshTints() {
+        // Text remains legible as the indicator travels across intervening tabs.
+        val contrast = if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .36) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        for (i in 0 until childCount) {
+            val child = getChildAt(i) as? android.widget.TextView ?: continue
+            val tint = if (kotlin.math.abs(position-i)<.48f) contrast else colors.secondary
+            child.setTextColor(tint); child.compoundDrawables.forEach { it?.setTint(tint) }
+        }
     }
     override fun dispatchDraw(canvas: Canvas) {
         val d=resources.displayMetrics.density
