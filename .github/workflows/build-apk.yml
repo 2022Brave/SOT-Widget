@@ -28,6 +28,18 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false
+
+      - name: Prepare cached Android test runtimes
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle :app:prepareRobolectricRuntimes; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
 
       - name: Test widget placement
         run: gradle testDebugUnitTest --info

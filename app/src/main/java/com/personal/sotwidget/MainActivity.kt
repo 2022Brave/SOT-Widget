@@ -391,17 +391,28 @@ class MainActivity : Activity() {
 
     private fun filterStrip(parent: LinearLayout, choices: List<String>, selected: String, change: (String) -> Unit) {
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = false }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val lens = WidgetPreferences.theme(this) == WidgetPreferences.LIQUID_GLASS && choices.size in 2..5
+        val row = if (lens) GlassNavigation(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPalette(themeColors(), accent())
+        } else LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         choices.forEach { item ->
             val active = selected == item
             row.addView(text(item, 12, if (active) Color.BLACK else primary(), true).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(13), dp(11), dp(13), dp(11))
-                background = ripple(if (active) accent() else panel(), 14, if (active) accent() else border())
+                background = if (lens) android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x22888888), null, shape(Color.WHITE, 14, Color.WHITE))
+                    else ripple(if (active) accent() else panel(), 14, if (active) accent() else border())
                 isClickable = true; isFocusable = true; isSelected = active
                 contentDescription = item + if (active) ", selected" else ""
                 setOnClickListener { change(item) }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        }
+        if (row is GlassNavigation) {
+            row.selectTab(choices.indexOf(selected).coerceAtLeast(0), false)
+            row.refreshTints()
         }
         scroll.addView(row)
         parent.addView(scroll, params(8, 4))
