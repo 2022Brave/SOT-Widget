@@ -43,7 +43,7 @@ object TelemetryWidget {
                     val large = expanded(width, height)
                     return render(context, id, kind, large, battery,
                         if (large && kind == Kind.BATTERY) history else emptyList(),
-                        if (large && kind == Kind.CHARGING) sessions else emptyList(), width, height)
+                        if (large && kind == Kind.CHARGING) sessions else emptyList(), width, height, data)
                 }
                 @Suppress("DEPRECATION")
                 val sizes = options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -61,7 +61,8 @@ object TelemetryWidget {
     }
 
     internal fun render(context: Context, id: Int, kind: Kind, large: Boolean, battery: BatterySnapshot,
-                        history: List<BatteryHistorySample>, sessions: List<ChargeSession>, width: Int = 240, height: Int = 240): RemoteViews {
+                        history: List<BatteryHistorySample>, sessions: List<ChargeSession>, width: Int = 240, height: Int = 240,
+                        data: WidgetRefreshData? = null): RemoteViews {
         val theme = WidgetPreferences.theme(context, id)
         val colors = SotTheme.colors(theme)
         val accent = SotTheme.readableAccent(theme, WidgetPreferences.accent(context, id))
@@ -71,7 +72,9 @@ object TelemetryWidget {
             views.setTextColor(view, color)
         }
         fun number(value: Float, format: String) = String.format(Locale.US, format, value)
-        val isCharging = battery.status == BatteryManager.BATTERY_STATUS_CHARGING
+        val reading = ChargingReading.from(battery)
+        val isCharging = reading.state == ChargingState.CHARGING
+        val chargingStyle = WidgetPreferences.chargingStyle(context, id)
         val powerAvailable = battery.hasPower
         val level = if (battery.level in 0..100) "${battery.level}%" else "—"
         val charging = kind == Kind.CHARGING
@@ -91,6 +94,8 @@ object TelemetryWidget {
         }, colors.secondary)
         text(R.id.telemetry_secondary, if (charging) {
             when {
+                reading.state == ChargingState.FULL -> "Charging complete"
+                reading.state == ChargingState.CONNECTED -> "Connected · not charging"
                 !isCharging -> "Connect power to track charging"
                 !powerAvailable -> "$level · Power not reported"
                 else -> "$level · Battery-side power"
@@ -108,15 +113,16 @@ object TelemetryWidget {
             val samples = history.filter { it.level in 0..100 }
             val connected = samples.zipWithNext().any { (a, b) -> b.timestamp - a.timestamp in 1L..3_600_000L }
             // At spacious sizes only, render one static style image. No launcher animation loop.
-            val styleArt = charging && height >= 340 && width >= 240
+            val styleArt = charging && shouldShowArtwork(width, height, context.resources.configuration.fontScale,
+                WidgetPreferences.showChargingArtwork(context, id))
             views.setViewVisibility(R.id.telemetry_chart, if ((!charging && connected) || styleArt) View.VISIBLE else View.GONE)
             if (styleArt) {
-                val art = Bitmap.createBitmap(320, 220, Bitmap.Config.ARGB_8888)
-                val style = ChargingExperience.style(context)
-                ChargeArtwork(colors, accent).draw(Canvas(art), 320f, 220f, style,
-                    ChargingReading.from(battery), 0f, 0f)
+                val art = data?.chargingArtwork(chargingStyle, theme, accent)
+                    ?: Bitmap.createBitmap(220, 220, Bitmap.Config.ARGB_8888).also {
+                        ChargeArtwork(colors, accent).draw(Canvas(it), 220f, 220f, chargingStyle, reading, 0f, 0f)
+                    }
                 views.setImageViewBitmap(R.id.telemetry_chart, art)
-                views.setContentDescription(R.id.telemetry_chart, style.label + " · Open charging visualization")
+                views.setContentDescription(R.id.telemetry_chart, chargingStyle.label + " · Open charging visualization")
             } else if (!charging && connected) {
                 views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border))
                 views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last 24 hours")
@@ -146,10 +152,19 @@ object TelemetryWidget {
         val openPending = PendingIntent.getActivity(context, id, open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         views.setOnClickPendingIntent(R.id.telemetry_root, openPending)
-        if (large) views.setOnClickPendingIntent(R.id.telemetry_chart, openPending)
+        if (large) {
+            val artPending = if (charging) PendingIntent.getActivity(context, id,
+                Intent(open).apply {
+                    data = android.net.Uri.parse("sotwidget://charging-showcase/$id")
+                    putExtra("charging_showcase_style", chargingStyle.name)
+                }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) else openPending
+            views.setOnClickPendingIntent(R.id.telemetry_chart, artPending)
+        }
         return views
     }
 
+    internal fun shouldShowArtwork(width: Int, height: Int, fontScale: Float, enabled: Boolean): Boolean =
+        enabled && width >= 240 && height >= 340 * fontScale.coerceAtLeast(1f)
     private fun gauge(level: Int, accent: Int, track: Int): Bitmap {
         val b = Bitmap.createBitmap(320, 20, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)

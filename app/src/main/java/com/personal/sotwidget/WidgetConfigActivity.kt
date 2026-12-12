@@ -33,6 +33,9 @@ class WidgetConfigActivity : Activity() {
     private var previewKind = "compact"
     private lateinit var previewSurface: View
     private var telemetryPreview: String? = null
+    private var chargingStyleGroup: RadioGroup? = null
+    private var chargingArtToggle: CheckBox? = null
+    private var chargingArtPreview: android.widget.ImageView? = null
 
     override fun onResume() {
         super.onResume()
@@ -189,6 +192,31 @@ class WidgetConfigActivity : Activity() {
         opacityContent.addView(opacitySlider)
         root.addView(section("TRANSPARENCY", opacityContent), params(0, 12))
 
+        if (previewKind == "charging") {
+            val art = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val group = makeRadioGroup(listOf("Follow app style" to 0) +
+                ChargingStyle.values().mapIndexed { i, style -> style.label to (i + 1) },
+                WidgetPreferences.chargingStyleOverride(this, widgetId)?.let { it.ordinal + 1 } ?: 0)
+            chargingStyleGroup = group
+            art.addView(group)
+            chargingArtToggle = CheckBox(this).apply {
+                text = "Show charging artwork when expanded"
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                isChecked = WidgetPreferences.showChargingArtwork(this@WidgetConfigActivity, widgetId)
+            }.also { art.addView(it) }
+            chargingArtPreview = android.widget.ImageView(this).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Expanded charging artwork, sample readings"
+            }.also { art.addView(it, LinearLayout.LayoutParams(-1, dp(180))) }
+            art.addView(TextView(this).apply {
+                text = "Sample preview · artwork appears only when the launcher supplies enough space. Tap the widget artwork to open its full-screen style."
+                setTextColor(Color.LTGRAY); textSize = 12f
+            })
+            root.addView(section("CHARGING WIDGET STYLE", art), params(0, 12))
+            group.setOnCheckedChangeListener { _, _ -> renderPreview() }
+            chargingArtToggle?.setOnCheckedChangeListener { _, _ -> renderPreview() }
+        }
         val listener = RadioGroup.OnCheckedChangeListener { _, _ -> renderPreview() }
         modeGroup.setOnCheckedChangeListener(listener)
         themeGroup.setOnCheckedChangeListener(listener)
@@ -220,6 +248,11 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
+                chargingStyleGroup?.let { group ->
+                    WidgetPreferences.setChargingStyle(this@WidgetConfigActivity, widgetId,
+                        ChargingStyle.values().getOrNull(selected(group, 0) - 1))
+                }
+                chargingArtToggle?.let { WidgetPreferences.setShowChargingArtwork(this@WidgetConfigActivity, widgetId, it.isChecked) }
                 // Configuration is responsible for the first update. Reuse the bound provider's
                 // update path so Save never queries usage history or refreshes sibling widgets.
                 sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
@@ -328,6 +361,18 @@ class WidgetConfigActivity : Activity() {
         }
         for (id in listOf(R.id.widget_ring, R.id.snapshot_goal_ring)) {
             previewSurface.findViewById<android.widget.ImageView>(id)?.setImageBitmap(sampleGraphic(true, .71f, accent, colors.border))
+        }
+        chargingArtPreview?.let { image ->
+            val show = chargingArtToggle?.isChecked == true
+            image.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) {
+                val style = chargingStyleGroup?.let { ChargingStyle.values().getOrNull(selected(it, 0) - 1) }
+                    ?: ChargingExperience.style(this)
+                val bitmap = android.graphics.Bitmap.createBitmap(220, 220, android.graphics.Bitmap.Config.ARGB_8888)
+                ChargeArtwork(colors, accent).draw(android.graphics.Canvas(bitmap), 220f, 220f, style,
+                    ChargingReading(64, ChargingState.CHARGING, 28.4f, "Sample"), 0f, 0f)
+                image.setImageBitmap(bitmap)
+            } else image.setImageDrawable(null)
         }
         if (telemetryPreview == null) {
             for (id in listOf(R.id.dashboard_battery, R.id.snapshot_battery))

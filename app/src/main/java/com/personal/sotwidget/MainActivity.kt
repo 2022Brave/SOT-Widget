@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var host: LinearLayout
     private lateinit var navigation: GlassNavigation
     private var chargingDialog: android.app.Dialog? = null
+    private var pendingChargingShowcase: ChargingStyle? = null
     private var chargingFullVisual: ChargingVisual? = null
     private var chargingFullStatus: TextView? = null
     private var renderedTab = -1
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
+        readChargingShowcase(intent)
         requestedAppPackage = if (tab == 1) intent.getStringExtra("open_app_package") else null
         buildShell()
         showTab()
@@ -114,10 +116,27 @@ class MainActivity : Activity() {
         setIntent(intent)
         if (intent.hasExtra("open_tab")) {
             tab = intent.getIntExtra("open_tab", 0).coerceIn(0, 4)
+            chargingDialog?.dismiss()
+            readChargingShowcase(intent)
             requestedAppPackage = if (tab == 1) intent.getStringExtra("open_app_package") else null
             if (requestedAppPackage != null) { usageRange = AnalyticsRange.recent(7); appCategory = "All"; appSearch = "" }
             showTab()
+            openPendingChargingShowcase()
         }
+    }
+
+    private fun readChargingShowcase(intent: Intent) {
+        pendingChargingShowcase = if (tab == 2) ChargingStyle.values().firstOrNull {
+            it.name == intent.getStringExtra("charging_showcase_style")
+        } else null
+        intent.removeExtra("charging_showcase_style")
+    }
+
+    private fun openPendingChargingShowcase() {
+        if (!screenResumed || tab != 2) return
+        val style = pendingChargingShowcase ?: return
+        pendingChargingShowcase = null
+        openChargingDisplay(style)
     }
 
     override fun onResume() {
@@ -139,6 +158,7 @@ class MainActivity : Activity() {
             UpdateManager.clearDownload(this)
         }
         if (tab == 4 && ::updateStatus.isInitialized) restoreUpdateState()
+        openPendingChargingShowcase()
     }
 
     override fun onPause() {
@@ -613,7 +633,7 @@ class MainActivity : Activity() {
     }
 
     /** User-initiated immersive mode; no overlay or background launch permission. */
-    private fun openChargingDisplay() {
+    private fun openChargingDisplay(widgetStyle: ChargingStyle? = null) {
         if (!screenResumed || chargingDialog?.isShowing == true) return
         val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
         val content = LinearLayout(this).apply {
@@ -623,13 +643,14 @@ class MainActivity : Activity() {
             setBackgroundColor(themeColors().canvas)
         }
         content.addView(text("SOT / LIVE ENERGY", 11, readableAccent(), true).apply { letterSpacing = .15f })
-        val title = text(ChargingExperience.style(this).label, 27, primary(), true)
+        var selectedStyle = widgetStyle ?: ChargingExperience.style(this)
+        val title = text(selectedStyle.label, 27, primary(), true)
         content.addView(title, params(10, 0))
         val reading = text("", 14, muted(), true).apply { gravity = Gravity.CENTER }
         chargingFullStatus = reading
         content.addView(reading, params(8, 0))
         val visual = ChargingVisual(this, themeColors(), readableAccent()).apply {
-            setStyle(ChargingExperience.style(this@MainActivity))
+            setStyle(selectedStyle)
             setReading(ChargingReading.from(BatteryMonitor.read(this@MainActivity)))
             setForeground(true)
             setShowcase(true)
@@ -639,21 +660,25 @@ class MainActivity : Activity() {
         val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderChoices() {
             choices.removeAllViews()
-            filterStrip(choices, ChargingStyle.values().map { it.label }, ChargingExperience.style(this).label) { label ->
+            filterStrip(choices, ChargingStyle.values().map { it.label }, selectedStyle.label) { label ->
                 val style = ChargingStyle.values().first { it.label == label }
-                ChargingExperience.setStyle(this, style)
+                selectedStyle = style
+                if (widgetStyle == null) {
+                    ChargingExperience.setStyle(this, style)
+                    host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
+                    WidgetUpdater.refresh(this)
+                }
                 title.text = style.label
                 visual.setStyle(style)
                 visual.pulse()
-                host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
                 renderChoices()
-                WidgetUpdater.refresh(this)
                 chargeSounds?.play(ChargingEvent.PREVIEW)
             }
         }
         renderChoices()
         content.addView(choices)
-        content.addView(text("Live device readings · Battery-side power", 11, muted(), false), params(6, 12))
+        content.addView(text(if (widgetStyle == null) "Live device readings · Battery-side power" else
+            "Widget style preview · Changes here are temporary", 11, muted(), false), params(6, 12))
         content.addView(action("Close charging display") { dialog.dismiss() })
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
