@@ -442,6 +442,27 @@ class MainActivity : Activity() {
         }
     }
 
+    /** All six animation choices are visible without horizontal swiping. */
+    private fun chargingStyleGrid(parent:LinearLayout,selected:ChargingStyle,change:(ChargingStyle)->Unit) {
+        val columns=if(resources.configuration.screenWidthDp>=700) 6 else if(resources.configuration.fontScale>=1.4f || resources.configuration.screenWidthDp<340) 2 else 3
+        for(group in ChargingStyle.values().toList().chunked(columns)) {
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            group.forEachIndexed { index,style ->
+                val active=style==selected
+                row.addView(text(style.label,12,if(active) Color.BLACK else primary(),true).apply {
+                    gravity=Gravity.CENTER
+                    minHeight=dp(44)
+                    setPadding(dp(4),dp(6),dp(4),dp(6))
+                    background=ripple(if(active) accent() else panel(),14,if(active) accent() else border())
+                    isClickable=true; isFocusable=true; isSelected=active
+                    contentDescription=style.label+if(active) ", selected" else ""
+                    setOnClickListener { change(style) }
+                },LinearLayout.LayoutParams(0,-2,1f).apply { if(index>0) marginStart=dp(5) })
+            }
+            parent.addView(row,params(5,0))
+        }
+    }
+
     private fun filterStrip(parent: LinearLayout, choices: List<String>, selected: String, change: (String) -> Unit) {
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = false }
         val lens = WidgetPreferences.theme(this) == WidgetPreferences.LIQUID_GLASS && choices.size in 2..5
@@ -694,8 +715,7 @@ class MainActivity : Activity() {
         val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderChoices() {
             choices.removeAllViews()
-            filterStrip(choices, ChargingStyle.values().map { it.label }, selectedStyle.label) { label ->
-                val style = ChargingStyle.values().first { it.label == label }
+            chargingStyleGrid(choices,selectedStyle) { style ->
                 selectedStyle = style
                 activeShowcaseStyle = style
                 if (widgetStyle == null) {
@@ -765,8 +785,7 @@ class MainActivity : Activity() {
         val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refreshStyleChoices() {
             styles.removeAllViews()
-            filterStrip(styles, ChargingStyle.values().map { it.label }, ChargingExperience.style(this).label) { label ->
-                val selected = ChargingStyle.values().first { it.label == label }
+            chargingStyleGrid(styles,ChargingExperience.style(this)) { selected ->
                 ChargingExperience.setStyle(this, selected)
                 visual.setStyle(selected)
                 refreshStyleChoices()
@@ -781,7 +800,9 @@ class MainActivity : Activity() {
         live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
         metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
         metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
-        metric(live, "—", "Battery current", 18, primary(), "charge_current")
+        metric(live, "—", "Reported battery current", 18, primary(), "charge_current")
+        if(!s.hasPower) live.addView(text("Voltage or current is not available in Android's documented units. Charging progress can still be tracked.",11,muted(),false),params(4,4))
+        live.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(6,4))
         metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
         metric(live, "—", "Time in current session", 18, primary(), "charge_duration")
         host.addView(live, params(0, 12))
@@ -796,16 +817,19 @@ class MainActivity : Activity() {
         val profiles = card()
         profiles.addView(text("LEARNED CHARGER PROFILES", 10, muted(), true))
         val known = ChargeTracker.chargerProfiles(this)
-        known.firstOrNull()?.let { best ->
+        known.firstOrNull { it.second.second.isFinite() && it.second.second>0f }?.let { best ->
             profiles.addView(text("BEST OBSERVED: " + best.first + " · " +
                 String.format(Locale.US, "%.1f W", best.second.second), 12, accent(), true).apply {
                 setPadding(0, dp(8), 0, dp(4))
             })
         }
-        if (known.isEmpty()) profiles.addView(text("Use your chargers and SOT Widget will learn their source and voltage fingerprints.", 12, muted(), false))
+        if (known.isEmpty()) profiles.addView(text("Use your chargers to build recorded source profiles.",12,muted(),false))
+        else if(known.none { it.second.second.isFinite() && it.second.second>0f })
+            profiles.addView(text("No valid charging power has been reported yet. Recorded sessions are retained.",12,muted(),false))
         known.take(6).forEach { item ->
-            metric(profiles, String.format(Locale.US, "%.1f W", item.second.second),
-                item.first + " · " + item.second.first + " sessions", 16, primary(), null)
+            val peak=item.second.second
+            metric(profiles,if(peak.isFinite() && peak>0f) String.format(Locale.US,"%.1f W",peak) else "Power unavailable",
+                ChargeTracker.profileLabel(item.first,peak)+" · "+item.second.first+" sessions",16,primary(),null)
         }
         profiles.addView(text("Android does not expose a reliable charger brand/model identifier to ordinary apps. These profiles are inferred from source type and observed electrical behaviour.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(profiles, params(0, 12))
@@ -944,6 +968,7 @@ class MainActivity : Activity() {
             metric(body, "—", "Battery voltage", 20, primary(), "battery_voltage_live")
             metric(body, "—", "Reported current magnitude", 20, primary(), "battery_current_live")
             body.addView(text("Measurements are reported by Android; unavailable sensors are not treated as zero.", 11, muted(), false), params(6, 0))
+            body.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(8,0))
         }
         insight("cycles", "CYCLE HISTORY", "Device-reported cycle count", "battery_cycles") { body ->
             metric(body, "—", "Estimated equivalent full cycles", 20, primary(), "battery_cycles_est")
@@ -1838,6 +1863,19 @@ class MainActivity : Activity() {
     private fun primary() = themeColors().primary
     private fun muted() = themeColors().secondary
     private fun accent() = SotTheme.accent(WidgetPreferences.accent(this))
+    private fun showBatterySensorReport() {
+        val report=runCatching { BatteryMonitor.sensorReport(this) }.getOrElse { "Unable to read battery sensor diagnostics." }
+        val dialog=android.app.AlertDialog.Builder(this)
+            .setTitle("Battery sensor report")
+            .setMessage(report)
+            .setNegativeButton("Close",null)
+            .setPositiveButton("Copy report") { _,_ ->
+                val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Battery sensor report",report))
+            }.create()
+        dialog.show()
+        if(isGlass()) GlassDialogs.apply(this,dialog)
+    }
     private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.status != android.os.BatteryManager.BATTERY_STATUS_CHARGING) "Not charging" else if (!b.hasPower) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
     private fun duration(ms: Long): String {
         val s = (ms / 1000L).coerceAtLeast(0L)

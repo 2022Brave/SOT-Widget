@@ -42,7 +42,8 @@ object ChargeTracker {
     @Synchronized
     fun onPowerConnected(context: Context) {
         val snapshot = BatteryMonitor.read(context)
-        if (prefs(context).getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
+        // The connection broadcast can precede the updated battery sticky intent.
+        // Let sample() start a session only after observing a charging state.
         sample(context, snapshot)
         WidgetUpdater.refresh(context)
     }
@@ -133,17 +134,19 @@ object ChargeTracker {
         WidgetUpdater.refresh(context)
     }
 
-    private fun chargerFingerprint(snapshot: BatterySnapshot, peakWatts: Float = 0f): String {
-        val powerBand = when {
-            peakWatts >= 50f -> "50W+"
-            peakWatts >= 30f -> "30–49W"
-            peakWatts >= 18f -> "18–29W"
-            peakWatts >= 10f -> "10–17W"
-            peakWatts >= 5f -> "5–9W"
-            else -> "low-power"
-        }
-        return snapshot.source + " · " + powerBand
+    internal fun powerBand(peakWatts:Float):String = when {
+        !peakWatts.isFinite() || peakWatts<=0f -> "power not reported"
+        peakWatts>=50f -> "50W+"
+        peakWatts>=30f -> "30–49W"
+        peakWatts>=18f -> "18–29W"
+        peakWatts>=10f -> "10–17W"
+        peakWatts>=5f -> "5–9W"
+        else -> "low-power"
     }
+    private fun chargerFingerprint(snapshot: BatterySnapshot, peakWatts: Float = 0f): String =
+        snapshot.source+" · "+powerBand(peakWatts)
+    internal fun profileLabel(label:String,peakWatts:Float):String =
+        if(!peakWatts.isFinite() || peakWatts<=0f) label.substringBefore(" · ")+" · power not reported" else label
 
 
     /**
