@@ -59,6 +59,29 @@ object BatteryMonitor {
         )
     }
 
+    /** User-requested raw diagnostic. No guessed OEM unit conversions. */
+    fun sensorReport(context: Context): String {
+        val intent=context.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val manager=context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        fun rawProperty(property:Int):Int?=runCatching { manager.getIntProperty(property) }.getOrNull()
+        fun rawExtra(name:String):Int?=intent?.takeIf { it.hasExtra(name) }?.getIntExtra(name,Int.MIN_VALUE)
+        fun line(name:String,value:Int?,unit:String)=name+": "+(value?.toString() ?: "not returned")+" "+unit
+        return listOf(
+            "SOT Widget battery sensor report",
+            "Device: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL,
+            "Android API: "+android.os.Build.VERSION.SDK_INT,
+            line("Raw battery level",rawExtra(BatteryManager.EXTRA_LEVEL),""),
+            line("Raw battery scale",rawExtra(BatteryManager.EXTRA_SCALE),""),
+            line("Raw plugged flag",rawExtra(BatteryManager.EXTRA_PLUGGED),""),
+            line("Raw charging status",rawExtra(BatteryManager.EXTRA_STATUS),""),
+            line("Raw EXTRA_VOLTAGE",rawExtra(BatteryManager.EXTRA_VOLTAGE),"mV (documented)"),
+            line("Raw CURRENT_NOW",rawProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),"µA (documented)"),
+            line("Raw CURRENT_AVERAGE",rawProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE),"µA (documented)"),
+            line("Raw CHARGE_COUNTER",rawProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),"µAh (documented)"),
+            line("Raw temperature",rawExtra(BatteryManager.EXTRA_TEMPERATURE),"0.1 °C"),
+            "Int.MIN_VALUE can indicate an unsupported property. No alternate unit scaling is assumed."
+        ).joinToString("\n")
+    }
     private fun safeProperty(manager: BatteryManager, property: Int): Int = try {
         manager.getIntProperty(property).takeIf { it != Int.MIN_VALUE } ?: -1
     } catch (_: Exception) { -1 }
