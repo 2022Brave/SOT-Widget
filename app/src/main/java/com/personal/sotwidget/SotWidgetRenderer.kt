@@ -53,7 +53,7 @@ object SotWidgetRenderer {
             val ringWide = kind == Kind.RING && widthDp >= 220 && heightDp in 102..155
             val ringExpanded = kind == Kind.RING && widthDp >= 180 && heightDp >= 185
             val selectedLayout = if (ringWide) R.layout.widget_sot_ring_wide else layout
-            val views = RemoteViews(context.packageName, selectedLayout)
+            val views = RemoteViews(context.packageName, WidgetTypography.layout(selectedLayout,WidgetPreferences.typography(context,id)))
             // Use only documented RemoteViews ImageView operations here. Reflective
             // View.setAlpha / View.setBackgroundResource calls can fail while the
             // launcher applies the remote layout and cause "Couldn't add widget".
@@ -92,7 +92,8 @@ object SotWidgetRenderer {
                     if (ringWide || ringExpanded) 30f else 24f)
                 else -> 24f
             }
-            views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP, timeSize)
+            views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
+                WidgetTypography.fit(timeSize,WidgetPreferences.typography(context,id)))
             views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, minOf(16f, timeSize))
             val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
             if (kind == Kind.COMPACT) {

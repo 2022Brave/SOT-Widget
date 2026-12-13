@@ -30,7 +30,7 @@ object DashboardWidget {
             Tier.STANDARD -> R.layout.widget_dashboard_standard
             Tier.EXPANDED -> R.layout.widget_dashboard_expanded
         }
-        val v = RemoteViews(context.packageName, layout)
+        val v = RemoteViews(context.packageName, WidgetTypography.layout(layout,WidgetPreferences.typography(context,id)))
         fun text(view: Int, value: String, color: Int = colors.primary) {
             v.setTextViewText(view, value)
             v.setTextColor(view, color)
@@ -73,7 +73,8 @@ object DashboardWidget {
         val showGoal = WidgetPreferences.showRing(context, id) && (height <= 0 || height >= 82 * fontScale.coerceAtLeast(1f))
         val timerWidth = (if (width > 0) width else 260) - (if (showBattery) 92 else 24)
         v.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
-            WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f))
+            WidgetTypography.fit(WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f),
+                WidgetPreferences.typography(context,id)))
         val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)

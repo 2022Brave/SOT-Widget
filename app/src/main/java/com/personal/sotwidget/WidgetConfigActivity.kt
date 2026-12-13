@@ -27,6 +27,7 @@ class WidgetConfigActivity : Activity() {
     private lateinit var accentGroup: RadioGroup
     private lateinit var cornerGroup: RadioGroup
     private lateinit var glassFinishGroup: RadioGroup
+    private lateinit var typographyGroup: RadioGroup
     private lateinit var glassFinishSection: LinearLayout
     private lateinit var showBatteryToggle: CheckBox
     private lateinit var showRingToggle: CheckBox
@@ -106,7 +107,13 @@ class WidgetConfigActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        previewCard.setPadding(0, 0, 0, 0)
+        previewCard.setPadding(dp(6), dp(6), dp(6), dp(6))
+        // Synthetic wallpaper swatch makes transparency and edge reflections visible
+        // without requesting access to the user's actual wallpaper.
+        previewCard.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF213F66.toInt(),0xFF17233C.toInt(),0xFF493757.toInt())).apply {
+            cornerRadius=dp(24).toFloat()
+        }
         val previewLayout = when (previewKind) {
             "ring" -> R.layout.widget_preview_ring
             "card" -> R.layout.widget_preview_card
@@ -148,7 +155,8 @@ class WidgetConfigActivity : Activity() {
         ), WidgetPreferences.corner(this, widgetId), root)
 
         glassFinishGroup = makeRadioGroup(listOf("Classic glass" to WidgetPreferences.GLASS_STANDARD,
-            "Clear crystal" to WidgetPreferences.GLASS_CLEAR, "Smoked prism" to WidgetPreferences.GLASS_SMOKED),
+            "Clear crystal" to WidgetPreferences.GLASS_CLEAR, "Smoked prism" to WidgetPreferences.GLASS_SMOKED,
+            "Frosted silver" to WidgetPreferences.GLASS_FROSTED, "Aurora prism" to WidgetPreferences.GLASS_AURORA),
             WidgetPreferences.glassFinish(this, widgetId))
         glassFinishSection = section("LIQUID GLASS FINISH", glassFinishGroup)
         glassFinishSection.addView(TextView(this).apply {
@@ -156,6 +164,11 @@ class WidgetConfigActivity : Activity() {
             textSize = 12f; setTextColor(Color.LTGRAY)
         })
         root.addView(glassFinishSection, params(0, 10))
+        typographyGroup = addChoiceGroup("METRIC TYPOGRAPHY",listOf(
+            "Classic · medium sans" to WidgetPreferences.TYPE_CLASSIC,
+            "Editorial · light sans" to WidgetPreferences.TYPE_EDITORIAL,
+            "Digital · monospaced" to WidgetPreferences.TYPE_DIGITAL
+        ),WidgetPreferences.typography(this,widgetId),root)
 
         val visibility = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -249,6 +262,7 @@ class WidgetConfigActivity : Activity() {
         accentGroup.setOnCheckedChangeListener(listener)
         cornerGroup.setOnCheckedChangeListener(listener)
         glassFinishGroup.setOnCheckedChangeListener(listener)
+        typographyGroup.setOnCheckedChangeListener(listener)
         showBatteryToggle.setOnCheckedChangeListener { _, _ -> renderPreview() }
         showRingToggle.setOnCheckedChangeListener { _, _ -> renderPreview() }
         renderPreview()
@@ -274,6 +288,7 @@ class WidgetConfigActivity : Activity() {
                     selected(cornerGroup, WidgetPreferences.CORNER_ROUNDED))
                 WidgetPreferences.setOpacity(this@WidgetConfigActivity, widgetId, opacitySlider.progress + 35)
                 WidgetPreferences.setGlassFinish(this@WidgetConfigActivity, widgetId, selected(glassFinishGroup, WidgetPreferences.GLASS_STANDARD))
+                WidgetPreferences.setTypography(this@WidgetConfigActivity,widgetId,selected(typographyGroup,WidgetPreferences.TYPE_CLASSIC))
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
                 dashboardFocusGroup?.let { WidgetPreferences.setDashboardFocus(this@WidgetConfigActivity,widgetId,selected(it,0)) }
@@ -378,6 +393,10 @@ class WidgetConfigActivity : Activity() {
             if (view is ViewGroup) for (i in 0 until view.childCount) tint(view.getChildAt(i))
         }
         tint(previewSurface)
+        val metricTypeface=WidgetTypography.typeface(selected(typographyGroup,WidgetPreferences.TYPE_CLASSIC))
+        for(id in WidgetTypography.metricIds) {
+            previewSurface.findViewById<TextView>(id)?.typeface=metricTypeface
+        }
         val mode = selected(modeGroup, WidgetPreferences.SINCE_MIDNIGHT)
         previewSurface.findViewById<TextView>(R.id.period_label)?.apply {
             text = SotCalculator.modeLabel(mode); setTextColor(accent)

@@ -42,6 +42,16 @@ object SotTheme {
                     WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_clear_glass_pill
                     else -> R.drawable.bg_widget_clear_glass_rounded
                 }
+                WidgetPreferences.GLASS_FROSTED -> return when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_frosted_glass_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_frosted_glass_pill
+                    else -> R.drawable.bg_widget_frosted_glass_rounded
+                }
+                WidgetPreferences.GLASS_AURORA -> return when (corner) {
+                    WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_aurora_glass_soft
+                    WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_aurora_glass_pill
+                    else -> R.drawable.bg_widget_aurora_glass_rounded
+                }
                 WidgetPreferences.GLASS_SMOKED -> return when (corner) {
                     WidgetPreferences.CORNER_SOFT -> R.drawable.bg_widget_smoked_glass_soft
                     WidgetPreferences.CORNER_PILL -> R.drawable.bg_widget_smoked_glass_pill
