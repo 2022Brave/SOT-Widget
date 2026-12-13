@@ -66,7 +66,8 @@ object TelemetryWidget {
         val theme = WidgetPreferences.theme(context, id)
         val colors = SotTheme.colors(theme)
         val accent = SotTheme.readableAccent(theme, WidgetPreferences.accent(context, id))
-        val views = RemoteViews(context.packageName, if (large) R.layout.widget_telemetry_expanded else R.layout.widget_telemetry_small)
+        val views = RemoteViews(context.packageName, WidgetTypography.layout(
+            if (large) R.layout.widget_telemetry_expanded else R.layout.widget_telemetry_small,WidgetPreferences.typography(context,id)))
         fun text(view: Int, value: String, color: Int = colors.primary) {
             views.setTextViewText(view, value)
             views.setTextColor(view, color)
@@ -85,7 +86,8 @@ object TelemetryWidget {
             if (!isCharging) level else if (powerAvailable) number(battery.powerW, "%.1f W") else "—"
         } else level)
         views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
-            WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7))
+            WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),
+                WidgetPreferences.typography(context,id)))
         text(R.id.telemetry_status, when {
             isCharging -> "Charging · ${battery.source}"
             battery.status == BatteryManager.BATTERY_STATUS_FULL -> "Fully charged"

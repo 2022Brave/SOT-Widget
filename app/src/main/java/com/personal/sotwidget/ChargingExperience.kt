@@ -39,6 +39,12 @@ object ChargingExperience {
     fun setStyle(c: Context, style: ChargingStyle) { prefs(c).edit().putString("style", style.name).apply() }
     fun soundEnabled(c: Context) = prefs(c).getBoolean("sounds", false)
     fun setSoundEnabled(c: Context, value: Boolean) { prefs(c).edit().putBoolean("sounds", value).apply() }
+    fun soundVolume(c: Context) = prefs(c).getInt("sound_volume",45).coerceIn(0,100)
+    fun setSoundVolume(c: Context, value: Int) { prefs(c).edit().putInt("sound_volume",value.coerceIn(0,100)).apply() }
+    fun styleSounds(c: Context) = prefs(c).getBoolean("style_sounds",true)
+    fun setStyleSounds(c: Context, enabled: Boolean) { prefs(c).edit().putBoolean("style_sounds",enabled).apply() }
+    fun hapticsEnabled(c: Context) = prefs(c).getBoolean("charge_haptics",false)
+    fun setHapticsEnabled(c: Context, enabled: Boolean) { prefs(c).edit().putBoolean("charge_haptics",enabled).apply() }
 }
 enum class ChargingEvent { CONNECTED, STARTED, FULL, PREVIEW }
 /** Never chime for the initial sticky battery broadcast or repeated readings. */

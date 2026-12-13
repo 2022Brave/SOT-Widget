@@ -199,12 +199,19 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
 }
 class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : View(context) {
     private val artwork=ChargeArtwork(colors,accent)
+    private val cinematic=CinematicChargingArtwork(colors,accent)
     private val power=context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var style=ChargingStyle.WIDGET_PULSE
     private var reading=ChargingReading(-1,ChargingState.UNPLUGGED,null,"")
     private var foreground=false
     private var showcase=false
-    fun setShowcase(value: Boolean) { showcase=value; invalidate() }
+    private var diagnosticCounter: RenderDiagnostics.Counter?=null
+    fun setShowcase(value: Boolean) {
+        showcase=value
+        diagnosticCounter=if(value && RenderDiagnostics.enabled(context)) RenderDiagnostics.Counter() else null
+        invalidate()
+    }
+    fun diagnosticResult()=diagnosticCounter?.result()
     private var started=0L
     private var pulseUntil=0L
     private var framePending=false
@@ -235,7 +242,8 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
     fun refreshRenderPolicy() {
-        if(foreground && isShown && hasWindowFocus() && !framePending) invalidate()
+        if(foreground && isShown && hasWindowFocus() && !framePending &&
+            (reading.state==ChargingState.CHARGING || SystemClock.elapsedRealtime()<pulseUntil)) invalidate()
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -249,7 +257,13 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         val phase=if(animate) ((now-started).coerceAtLeast(0L)%2400L)/2400f else 0f
         // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
         val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
-        artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
+        val counter=diagnosticCounter
+        val measure=counter!=null && animate
+        val drawStart=if(measure) SystemClock.elapsedRealtimeNanos() else 0L
+        val usedGpu=cinematic.drawIfSupported(canvas,width,height,style,reading,phase,energy,
+            showcase && hz>0 && GlassAppearance.enhanced(context) && thermal<PowerManager.THERMAL_STATUS_MODERATE)
+        if(!usedGpu) artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
+        if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu) else counter?.pause()
         // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
         if(animate) {
             if(hz >= (display?.refreshRate ?: 60f).toInt()) {
@@ -262,12 +276,12 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus) cancelFrame()
+        if(!hasWindowFocus) { cancelFrame(); diagnosticCounter?.pause() }
         invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if(isVisible) invalidate() else cancelFrame()
+        if(isVisible) invalidate() else { cancelFrame(); diagnosticCounter?.pause() }
     }
-    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
 }

@@ -85,10 +85,28 @@ object WidgetPreferences {
     const val GLASS_STANDARD = 0
     const val GLASS_CLEAR = 1
     const val GLASS_SMOKED = 2
+    const val GLASS_FROSTED = 3
+    const val GLASS_AURORA = 4
+    const val TYPE_CLASSIC = 0
+    const val TYPE_EDITORIAL = 1
+    const val TYPE_DIGITAL = 2
+    private fun typographyKey(id:Int) = "widget_typography_$id"
+    fun typography(context:Context,id:Int) = prefs(context).getInt(typographyKey(id),TYPE_CLASSIC).coerceIn(TYPE_CLASSIC,TYPE_DIGITAL)
+    fun setTypography(context:Context,id:Int,value:Int) {
+        prefs(context).edit().putInt(typographyKey(id),value.coerceIn(TYPE_CLASSIC,TYPE_DIGITAL)).apply()
+    }
+    const val DASHBOARD_BALANCED = 0
+    const val DASHBOARD_TRENDS = 1
+    const val DASHBOARD_APPS = 2
+    private fun dashboardFocusKey(id:Int) = "widget_dashboard_focus_$id"
+    fun dashboardFocus(context:Context,id:Int) = prefs(context).getInt(dashboardFocusKey(id),DASHBOARD_BALANCED).coerceIn(DASHBOARD_BALANCED,DASHBOARD_APPS)
+    fun setDashboardFocus(context:Context,id:Int,focus:Int) {
+        prefs(context).edit().putInt(dashboardFocusKey(id),focus.coerceIn(DASHBOARD_BALANCED,DASHBOARD_APPS)).apply()
+    }
     private fun glassFinishKey(id: Int) = "widget_glass_finish_$id"
-    fun glassFinish(context: Context, id: Int) = prefs(context).getInt(glassFinishKey(id), GLASS_STANDARD).coerceIn(GLASS_STANDARD, GLASS_SMOKED)
+    fun glassFinish(context: Context, id: Int) = prefs(context).getInt(glassFinishKey(id), GLASS_STANDARD).coerceIn(GLASS_STANDARD, GLASS_AURORA)
     fun setGlassFinish(context: Context, id: Int, finish: Int) {
-        prefs(context).edit().putInt(glassFinishKey(id), finish.coerceIn(GLASS_STANDARD, GLASS_SMOKED)).apply()
+        prefs(context).edit().putInt(glassFinishKey(id), finish.coerceIn(GLASS_STANDARD, GLASS_AURORA)).apply()
     }
     private fun chargeStyleKey(widgetId: Int) = "widget_charge_style_$widgetId"
     private fun chargeArtKey(widgetId: Int) = "widget_charge_art_$widgetId"
@@ -110,7 +128,7 @@ object WidgetPreferences {
             .remove(widgetModeKey(widgetId)).remove(widgetOpacityKey(widgetId))
             .remove(widgetThemeKey(widgetId)).remove(widgetAccentKey(widgetId))
             .remove(widgetCornerKey(widgetId)).remove(widgetShowBatteryKey(widgetId))
-            .remove(widgetShowRingKey(widgetId)).remove(chargeStyleKey(widgetId)).remove(chargeArtKey(widgetId)).remove(glassFinishKey(widgetId)).apply()
+            .remove(widgetShowRingKey(widgetId)).remove(chargeStyleKey(widgetId)).remove(chargeArtKey(widgetId)).remove(glassFinishKey(widgetId)).remove(dashboardFocusKey(widgetId)).remove(typographyKey(widgetId)).apply()
     }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LUMINOUS)).apply() }

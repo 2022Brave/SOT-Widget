@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private var glassExpanded = false
     private val chargeEvents = ChargingEvents()
     private var chargeSounds: ChargingSounds? = null
+    private var activeShowcaseStyle: ChargingStyle? = null
+    private var lastRenderDiagnostic: RenderDiagnostics.Result? = null
     private var requestedAppPackage: String? = null
     private var usageRange = AnalyticsRange.recent(7)
     private var batteryRange = AnalyticsRange.recent(7)
@@ -675,6 +677,7 @@ class MainActivity : Activity() {
         }
         content.addView(text("SOT / LIVE ENERGY", 11, readableAccent(), true).apply { letterSpacing = .15f })
         var selectedStyle = widgetStyle ?: ChargingExperience.style(this)
+        activeShowcaseStyle = selectedStyle
         val title = text(selectedStyle.label, 27, primary(), true)
         content.addView(title, params(10, 0))
         val reading = text("", 14, muted(), true).apply { gravity = Gravity.CENTER }
@@ -694,6 +697,7 @@ class MainActivity : Activity() {
             filterStrip(choices, ChargingStyle.values().map { it.label }, selectedStyle.label) { label ->
                 val style = ChargingStyle.values().first { it.label == label }
                 selectedStyle = style
+                activeShowcaseStyle = style
                 if (widgetStyle == null) {
                     ChargingExperience.setStyle(this, style)
                     host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
@@ -703,7 +707,7 @@ class MainActivity : Activity() {
                 visual.setStyle(style)
                 visual.pulse()
                 renderChoices()
-                chargeSounds?.play(ChargingEvent.PREVIEW)
+                chargeSounds?.play(ChargingEvent.PREVIEW, style)
             }
         }
         renderChoices()
@@ -729,10 +733,12 @@ class MainActivity : Activity() {
         }
         chargingDialog = dialog
         dialog.setOnDismissListener {
+            if(RenderDiagnostics.enabled(this)) lastRenderDiagnostic=visual.diagnosticResult()
             visual.setForeground(false)
             chargingFullVisual = null
             chargingFullStatus = null
             chargingDialog = null
+            activeShowcaseStyle = null
             if (screenResumed && tab == 2) showTab()
         }
         dialog.show()
@@ -854,6 +860,19 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(8), 0, 0) })
         if (sessions.size > 30) history.addView(text("Showing the latest 30 sessions in the selected range.", 11, muted(), false))
         host.addView(history, params(0, 12))
+        val compare=card()
+        compare.addView(text("CHARGING SOURCE COMPARISON",10,muted(),true))
+        val sourceStats=BatteryIntelligence.compare(all)
+        if(sourceStats.isEmpty()) compare.addView(text("No valid completed sessions in this period.",12,muted(),false))
+        for(source in sourceStats) {
+            compare.addView(text(source.name + " · " + source.sessions + " sessions",14,primary(),true),params(10,2))
+            metric(compare,source.medianPeak?.let { String.format(Locale.US,"%.1f W",it) } ?: "Unavailable","Median recorded session peak",18,readableAccent(),null)
+            metric(compare,source.averageGain?.let { String.format(Locale.US,"%+.1f pp",it) } ?: "Unavailable","Mean net battery-level change",16,primary(),null)
+            metric(compare,source.gainRate?.let { String.format(Locale.US,"%.1f pp/h",it) } ?: "Insufficient data",
+                "Net gain per hour · "+source.rateSessions+" qualifying sessions",16,primary(),null)
+        }
+        compare.addView(text("Compares recorded source types across the selected date range. Rate uses only positive-gain sessions of at least five minutes; pp means percentage points. Not charger output or a prediction of time to full.",11,muted(),false),params(8,0))
+        host.addView(compare,params(0,12))
         val power = card()
         power.addView(text("RECORDED CHARGING POWER", 10, muted(), true))
         val samples = BatteryHistory.samplesBetween(this, chargeRange.start(), chargeRange.end())
@@ -938,17 +957,19 @@ class MainActivity : Activity() {
         val trend = card()
         trend.addView(text("BATTERY HISTORY", 10, muted(), true))
         filterStrip(trend, listOf("Level", "Temperature", "Voltage", "Drain"), batteryMetric) { batteryMetric = it; showTab() }
-        val samples = BatteryHistory.samplesBetween(this, batteryRange.start(), batteryRange.end())
-        val points = RangeAnalytics.buckets(batteryRange).map { bucket ->
+        val start=batteryRange.start()
+        val end=batteryRange.end()
+        val buckets=RangeAnalytics.buckets(batteryRange)
+        val drainSamples=BatteryHistory.samplesBetween(this,start-3_600_000L,end)
+        val samples=drainSamples.filter { it.timestamp>=start }
+        val drainStats=BatteryIntelligence.discharge(drainSamples,buckets)
+        val points = buckets.mapIndexed { index,bucket ->
             val readings = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
-            val drain = readings.zipWithNext().filter { (a, b) ->
-                !a.plugged && !b.plugged && b.timestamp - a.timestamp in 1L..3_600_000L
-            }
-            val observedHours = drain.sumOf { (a, b) -> b.timestamp - a.timestamp } / 3_600_000.0
+            val drain=drainStats[index]
             val value: Float? = when (batteryMetric) {
                 "Temperature" -> readings.map { it.temperatureC }.filter { it.isFinite() && it in -30f..100f && it != 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
                 "Voltage" -> readings.map { it.voltageV }.filter { it.isFinite() && it in 2f..20f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-                "Drain" -> if (observedHours > 0) (drain.sumOf { (a, b) -> (a.level - b.level).coerceAtLeast(0) } / observedHours).toFloat() else null
+                "Drain" -> drain.rate?.toFloat()
                 else -> readings.lastOrNull()?.level?.toFloat()
             }
             val label = value?.let { when (batteryMetric) {
@@ -957,12 +978,25 @@ class MainActivity : Activity() {
                 "Drain" -> String.format(Locale.US, "%.1f%%/h", it)
                 else -> "${it.toInt()}%"
             } } ?: "No samples"
-            TrendPoint(bucket.label, value, label, "${readings.size} readings · " + if (batteryMetric == "Drain") "Estimated sampled discharge rate" else "Recorded battery readings")
+            TrendPoint(bucket.label, value, label, if (batteryMetric == "Drain")
+                SotCalculator.formattedTime(drain.observedMs)+" sampled unplugged time"
+                else "${readings.size} recorded readings")
         }
         if (points.isNotEmpty()) trend.addView(InteractiveLineChart(this, points, themeColors(), readableAccent(),
             if (batteryMetric == "Level") 100f else null), params(10, 4))
         trend.addView(text("History accumulates locally for up to 30 days, subject to sample limits and Android background restrictions. Drain is an estimate from nearby unplugged readings; gaps are not interpolated.", 11, muted(), false), params(8, 0))
-        host.addView(trend)
+        host.addView(trend,params(0,12))
+        val discharge=card()
+        discharge.addView(text("OBSERVED DISCHARGE",10,muted(),true))
+        val observed=drainStats.sumOf { it.observedMs }
+        val pointsLost=drainStats.sumOf { it.points }
+        val duration=buckets.sumOf { (it.end-it.start).coerceAtLeast(0L) }
+        metric(discharge,if(observed>0) String.format(Locale.US,"%.1f pp/h",pointsLost*3_600_000.0/observed) else "Insufficient data","Sampled unplugged drain rate",25,readableAccent(),null)
+        metric(discharge,if(observed>0) String.format(Locale.US,"%.1f pp",pointsLost) else "Unavailable","Observed discharge in selected period",18,primary(),null)
+        metric(discharge,SotCalculator.formattedTime(observed),"Sampled unplugged time",18,primary(),null)
+        if(duration>0L) metric(discharge,String.format(Locale.US,"%.0f%%",observed*100.0/duration),"Share of selected time covered by usable unplugged intervals",16,primary(),null)
+        discharge.addView(text("Only nearby unplugged samples are used. Short intervals crossing a calendar boundary are apportioned by duration. Missing intervals and charging time are not counted as zero drain.",11,muted(),false),params(8,0))
+        host.addView(discharge)
     }
 
     private fun settingsPage() {
@@ -1075,6 +1109,23 @@ class MainActivity : Activity() {
             body.addView(text("Android and the phone manufacturer control the final refresh rate. Battery saver, thermal limits and per-app display settings may override requests. Animations follow the system motion preference.", 11, muted(), false))
         }
         host.addView(displaySettings, params(0, 10))
+        val diagnostics=settingsSection("PERFORMANCE DIAGNOSTICS",false) { body ->
+            val enabled=RenderDiagnostics.enabled(this)
+            settingChoice(body,"Measure full-screen charging draws",enabled) {
+                RenderDiagnostics.setEnabled(this,!enabled)
+                if(!enabled) lastRenderDiagnostic=null
+                showTab()
+            }
+            body.addView(text("Enable, open full-screen charging during an active charge, then close it to review the measurement here. Results are held in memory for this app session only.",11,muted(),false),params(6,4))
+            body.addView(text(lastRenderDiagnostic?.describe() ?: "No animated draws measured yet.",13,primary(),true),params(8,4))
+            val snapshot=text("Tap below for a local device snapshot.",12,muted(),false)
+            body.addView(snapshot,params(8,4))
+            body.addView(action("Measure memory and thermal status") {
+                snapshot.text=RenderDiagnostics.deviceSnapshot(this) + "\nDisplay: " + DisplayRefreshPolicy.snapshot(this).currentLabel
+            },params(6,0))
+            body.addView(text("Draw cadence and elapsed drawing time are CPU-side observations, not displayed FPS or GPU completion time. PSS is process memory, not total device memory. Battery drain and GPU profiling still require physical-device measurements.",11,muted(),false),params(8,0))
+        }
+        host.addView(diagnostics,params(0,10))
 
         val chargingExperience = settingsSection("CHARGING EXPERIENCE", false) { body ->
             body.addView(text("STYLE PREVIEW · SAMPLE DATA", 10, muted(), true))
@@ -1100,10 +1151,41 @@ class MainActivity : Activity() {
                 chargeSounds = if (!sound && screenResumed) runCatching { ChargingSounds(this) }.getOrNull() else null
                 showTab()
             }
-            if (sound) body.addView(action("Preview charging sound") {
-                if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
-            }, params(6, 0))
-            body.addView(text("Optional short chimes for connecting, starting and completing a charge while the app is visible. Silent mode, Do Not Disturb and battery saver are respected.", 11, muted(), false), params(8, 0))
+            if (sound) {
+                val styleSounds = ChargingExperience.styleSounds(this)
+                settingChoice(body,"Sound follows charging style",styleSounds) {
+                    ChargingExperience.setStyleSounds(this,!styleSounds); showTab()
+                }
+                body.addView(text(if(styleSounds) "Selected animation has its own synthesized tone." else "Classic connection, start and completion chimes.",11,muted(),false),params(4,4))
+                val volumeLabel=text("Sound volume · "+ChargingExperience.soundVolume(this)+"%",12,primary(),true)
+                body.addView(volumeLabel,params(8,0))
+                body.addView(android.widget.SeekBar(this).apply {
+                    max=100
+                    progress=ChargingExperience.soundVolume(this@MainActivity)
+                    contentDescription="Charging sound volume"
+                    progressTintList=android.content.res.ColorStateList.valueOf(accent())
+                    thumbTintList=android.content.res.ColorStateList.valueOf(accent())
+                    setOnSeekBarChangeListener(object: android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar:android.widget.SeekBar?,value:Int,fromUser:Boolean) {
+                            volumeLabel.text="Sound volume · "+value+"%"
+                            if(fromUser) ChargingExperience.setSoundVolume(this@MainActivity,value)
+                        }
+                        override fun onStartTrackingTouch(bar:android.widget.SeekBar?)=Unit
+                        override fun onStopTrackingTouch(bar:android.widget.SeekBar?)=Unit
+                    })
+                })
+                body.addView(action("Preview charging sound") {
+                    if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
+                }, params(6, 0))
+            }
+            val haptics=ChargingExperience.hapticsEnabled(this)
+            settingChoice(body,"Charging haptic feedback",haptics) {
+                ChargingExperience.setHapticsEnabled(this,!haptics); showTab()
+            }
+            if(haptics) body.addView(action("Preview haptic feedback") {
+                if(screenResumed) ChargingHaptics.play(root,ChargingEvent.PREVIEW)
+            },params(6,0))
+            body.addView(text("Optional foreground-only feedback for connecting, starting and completing a charge. Sounds respect silent mode; both respect Do Not Disturb and battery saver. Haptics respect system touch feedback.", 11, muted(), false), params(8, 0))
         }
         host.addView(chargingExperience, params(0, 10))
 
@@ -1489,7 +1571,13 @@ class MainActivity : Activity() {
         if (!::host.isInitialized) return
         if (screenResumed) {
             val event = chargeEvents.update(b)
-            if (event != null) chargeSounds?.play(event)
+            if (event != null) {
+                val visibleView = chargingDialog?.window?.decorView ?: root
+                if (visibleView.isShown && visibleView.hasWindowFocus()) {
+                    chargeSounds?.play(event,activeShowcaseStyle ?: ChargingExperience.style(this))
+                    ChargingHaptics.play(visibleView,event)
+                }
+            }
         }
         val chargingReading = ChargingReading.from(b)
         host.findViewWithTag<ChargingVisual>("charge_visual")?.apply {

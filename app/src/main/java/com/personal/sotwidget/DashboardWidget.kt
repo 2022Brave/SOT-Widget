@@ -20,6 +20,8 @@ object DashboardWidget {
         else -> Tier.SMALL
     }
 
+    internal fun trendHeight(height:Int,fontScale:Float):Int =
+        (height-(220*fontScale.coerceAtLeast(1f)).toInt()).coerceIn(0,100)
     fun render(context: Context, id: Int, tier: Tier, theme: Int, accent: Int, corner: Int,
                mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long, today: Long,
                interactive: Boolean, battery: BatterySnapshot, week: List<DailySot>,
@@ -30,7 +32,7 @@ object DashboardWidget {
             Tier.STANDARD -> R.layout.widget_dashboard_standard
             Tier.EXPANDED -> R.layout.widget_dashboard_expanded
         }
-        val v = RemoteViews(context.packageName, layout)
+        val v = RemoteViews(context.packageName, WidgetTypography.layout(layout,WidgetPreferences.typography(context,id)))
         fun text(view: Int, value: String, color: Int = colors.primary) {
             v.setTextViewText(view, value)
             v.setTextColor(view, color)
@@ -73,7 +75,8 @@ object DashboardWidget {
         val showGoal = WidgetPreferences.showRing(context, id) && (height <= 0 || height >= 82 * fontScale.coerceAtLeast(1f))
         val timerWidth = (if (width > 0) width else 260) - (if (showBattery) 92 else 24)
         v.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
-            WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f))
+            WidgetTypography.fit(WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f),
+                WidgetPreferences.typography(context,id)))
         val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
@@ -101,18 +104,28 @@ object DashboardWidget {
             val maximum = week.maxOfOrNull { it.millis }?.coerceAtLeast(1L) ?: 1L
             val fractions = week.map { it.millis.toFloat() / maximum }
             // Short expanded sizes prioritize at least one complete app row over a cramped chart.
-            val showChart = week.isNotEmpty() && (height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
+            val focus=WidgetPreferences.dashboardFocus(context,id)
+            val showTrends=focus!=WidgetPreferences.DASHBOARD_APPS
+            val showApps=focus!=WidgetPreferences.DASHBOARD_TRENDS
+            val chartHeight=if(showApps) 48 else trendHeight(height,fontScale)
+            val showChart = showTrends && week.isNotEmpty() && chartHeight>=40 &&
+                (!showApps || height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
+            v.setViewVisibility(R.id.dashboard_chart_title,if(showTrends) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_chart_total,if(showTrends) View.VISIBLE else View.GONE)
+            if(!showApps && showChart) v.setViewLayoutHeight(R.id.dashboard_chart,chartHeight.toFloat(),android.util.TypedValue.COMPLEX_UNIT_DIP)
             v.setViewVisibility(R.id.dashboard_chart, if (showChart) View.VISIBLE else View.GONE)
-            if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors))
+            if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors,
+                if(showApps) 100 else (480f*chartHeight/(width-24).coerceAtLeast(120)).toInt().coerceIn(100,300)))
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
                 week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
             v.setViewVisibility(R.id.dashboard_chart_days, View.GONE)
             text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
             v.setContentDescription(R.id.dashboard_chart_total, "Weekly recorded screen time. Open app analytics.")
             text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
-            v.setViewVisibility(R.id.dashboard_apps, if (apps.isEmpty()) View.VISIBLE else View.GONE)
-            v.setViewVisibility(R.id.dashboard_app_list, if (apps.isEmpty()) View.GONE else View.VISIBLE)
-            if (apps.isNotEmpty()) {
+            v.setViewVisibility(R.id.dashboard_apps_title,if(showApps) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_apps, if (showApps && apps.isEmpty()) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.dashboard_app_list, if (showApps && apps.isNotEmpty()) View.VISIBLE else View.GONE)
+            if (showApps && apps.isNotEmpty()) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
                 val max = apps.maxOf { it.millis }.coerceAtLeast(1L)
                 apps.take(12).forEachIndexed { index, app ->
@@ -152,15 +165,15 @@ object DashboardWidget {
         }
     }
 
-    private fun labeledWeek(week: List<DailySot>, values: List<Float>, accent: Int, colors: SotTheme.Colors): Bitmap {
-        val b = Bitmap.createBitmap(480, 100, Bitmap.Config.ARGB_8888)
+    private fun labeledWeek(week: List<DailySot>, values: List<Float>, accent: Int, colors: SotTheme.Colors, height:Int=100): Bitmap {
+        val b = Bitmap.createBitmap(480, height, Bitmap.Config.ARGB_8888)
         if (week.isEmpty()) return b
         val c = Canvas(b)
-        c.drawBitmap(bars(values, accent, colors.border, 480, 66), 0f, 0f, null)
+        c.drawBitmap(bars(values, accent, colors.border, 480, height-34), 0f, 0f, null)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.secondary; textSize = 19f; textAlign = Paint.Align.CENTER }
         val gap = 9f
         val w = (480f - gap * (week.size - 1)) / week.size
-        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, 90f, p) }
+        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, height-10f, p) }
         return b
     }
 
