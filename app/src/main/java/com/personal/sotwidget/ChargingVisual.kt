@@ -205,7 +205,13 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     private var reading=ChargingReading(-1,ChargingState.UNPLUGGED,null,"")
     private var foreground=false
     private var showcase=false
-    fun setShowcase(value: Boolean) { showcase=value; invalidate() }
+    private var diagnosticCounter: RenderDiagnostics.Counter?=null
+    fun setShowcase(value: Boolean) {
+        showcase=value
+        diagnosticCounter=if(value && RenderDiagnostics.enabled(context)) RenderDiagnostics.Counter() else null
+        invalidate()
+    }
+    fun diagnosticResult()=diagnosticCounter?.result()
     private var started=0L
     private var pulseUntil=0L
     private var framePending=false
@@ -250,10 +256,13 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         val phase=if(animate) ((now-started).coerceAtLeast(0L)%2400L)/2400f else 0f
         // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
         val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
-        if(!cinematic.drawIfSupported(canvas,width,height,style,reading,phase,energy,
-            showcase && hz>0 && GlassAppearance.enhanced(context) && thermal<PowerManager.THERMAL_STATUS_MODERATE)) {
-            artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
-        }
+        val counter=diagnosticCounter
+        val measure=counter!=null && animate
+        val drawStart=if(measure) SystemClock.elapsedRealtimeNanos() else 0L
+        val usedGpu=cinematic.drawIfSupported(canvas,width,height,style,reading,phase,energy,
+            showcase && hz>0 && GlassAppearance.enhanced(context) && thermal<PowerManager.THERMAL_STATUS_MODERATE)
+        if(!usedGpu) artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
+        if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu) else counter?.pause()
         // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
         if(animate) {
             if(hz >= (display?.refreshRate ?: 60f).toInt()) {
