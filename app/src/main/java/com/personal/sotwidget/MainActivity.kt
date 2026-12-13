@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private var glassExpanded = false
     private val chargeEvents = ChargingEvents()
     private var chargeSounds: ChargingSounds? = null
+    private var activeShowcaseStyle: ChargingStyle? = null
     private var requestedAppPackage: String? = null
     private var usageRange = AnalyticsRange.recent(7)
     private var batteryRange = AnalyticsRange.recent(7)
@@ -675,6 +676,7 @@ class MainActivity : Activity() {
         }
         content.addView(text("SOT / LIVE ENERGY", 11, readableAccent(), true).apply { letterSpacing = .15f })
         var selectedStyle = widgetStyle ?: ChargingExperience.style(this)
+        activeShowcaseStyle = selectedStyle
         val title = text(selectedStyle.label, 27, primary(), true)
         content.addView(title, params(10, 0))
         val reading = text("", 14, muted(), true).apply { gravity = Gravity.CENTER }
@@ -694,6 +696,7 @@ class MainActivity : Activity() {
             filterStrip(choices, ChargingStyle.values().map { it.label }, selectedStyle.label) { label ->
                 val style = ChargingStyle.values().first { it.label == label }
                 selectedStyle = style
+                activeShowcaseStyle = style
                 if (widgetStyle == null) {
                     ChargingExperience.setStyle(this, style)
                     host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
@@ -703,7 +706,7 @@ class MainActivity : Activity() {
                 visual.setStyle(style)
                 visual.pulse()
                 renderChoices()
-                chargeSounds?.play(ChargingEvent.PREVIEW)
+                chargeSounds?.play(ChargingEvent.PREVIEW, style)
             }
         }
         renderChoices()
@@ -733,6 +736,7 @@ class MainActivity : Activity() {
             chargingFullVisual = null
             chargingFullStatus = null
             chargingDialog = null
+            activeShowcaseStyle = null
             if (screenResumed && tab == 2) showTab()
         }
         dialog.show()
@@ -1100,10 +1104,41 @@ class MainActivity : Activity() {
                 chargeSounds = if (!sound && screenResumed) runCatching { ChargingSounds(this) }.getOrNull() else null
                 showTab()
             }
-            if (sound) body.addView(action("Preview charging sound") {
-                if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
-            }, params(6, 0))
-            body.addView(text("Optional short chimes for connecting, starting and completing a charge while the app is visible. Silent mode, Do Not Disturb and battery saver are respected.", 11, muted(), false), params(8, 0))
+            if (sound) {
+                val styleSounds = ChargingExperience.styleSounds(this)
+                settingChoice(body,"Sound follows charging style",styleSounds) {
+                    ChargingExperience.setStyleSounds(this,!styleSounds); showTab()
+                }
+                body.addView(text(if(styleSounds) "Selected animation has its own synthesized tone." else "Classic connection, start and completion chimes.",11,muted(),false),params(4,4))
+                val volumeLabel=text("Sound volume · "+ChargingExperience.soundVolume(this)+"%",12,primary(),true)
+                body.addView(volumeLabel,params(8,0))
+                body.addView(android.widget.SeekBar(this).apply {
+                    max=100
+                    progress=ChargingExperience.soundVolume(this@MainActivity)
+                    contentDescription="Charging sound volume"
+                    progressTintList=android.content.res.ColorStateList.valueOf(accent())
+                    thumbTintList=android.content.res.ColorStateList.valueOf(accent())
+                    setOnSeekBarChangeListener(object: android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar:android.widget.SeekBar?,value:Int,fromUser:Boolean) {
+                            volumeLabel.text="Sound volume · "+value+"%"
+                            if(fromUser) ChargingExperience.setSoundVolume(this@MainActivity,value)
+                        }
+                        override fun onStartTrackingTouch(bar:android.widget.SeekBar?)=Unit
+                        override fun onStopTrackingTouch(bar:android.widget.SeekBar?)=Unit
+                    })
+                })
+                body.addView(action("Preview charging sound") {
+                    if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
+                }, params(6, 0))
+            }
+            val haptics=ChargingExperience.hapticsEnabled(this)
+            settingChoice(body,"Charging haptic feedback",haptics) {
+                ChargingExperience.setHapticsEnabled(this,!haptics); showTab()
+            }
+            if(haptics) body.addView(action("Preview haptic feedback") {
+                if(screenResumed) ChargingHaptics.play(root,ChargingEvent.PREVIEW)
+            },params(6,0))
+            body.addView(text("Optional foreground-only feedback for connecting, starting and completing a charge. Sounds respect silent mode; both respect Do Not Disturb and battery saver. Haptics respect system touch feedback.", 11, muted(), false), params(8, 0))
         }
         host.addView(chargingExperience, params(0, 10))
 
@@ -1489,7 +1524,13 @@ class MainActivity : Activity() {
         if (!::host.isInitialized) return
         if (screenResumed) {
             val event = chargeEvents.update(b)
-            if (event != null) chargeSounds?.play(event)
+            if (event != null) {
+                val visibleView = chargingDialog?.window?.decorView ?: root
+                if (visibleView.isShown && visibleView.hasWindowFocus()) {
+                    chargeSounds?.play(event,activeShowcaseStyle ?: ChargingExperience.style(this))
+                    ChargingHaptics.play(visibleView,event)
+                }
+            }
         }
         val chargingReading = ChargingReading.from(b)
         host.findViewWithTag<ChargingVisual>("charge_visual")?.apply {
