@@ -242,7 +242,8 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
     fun refreshRenderPolicy() {
-        if(foreground && isShown && hasWindowFocus() && !framePending) invalidate()
+        if(foreground && isShown && hasWindowFocus() && !framePending &&
+            (reading.state==ChargingState.CHARGING || SystemClock.elapsedRealtime()<pulseUntil)) invalidate()
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -275,12 +276,12 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus) cancelFrame()
+        if(!hasWindowFocus) { cancelFrame(); diagnosticCounter?.pause() }
         invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if(isVisible) invalidate() else cancelFrame()
+        if(isVisible) invalidate() else { cancelFrame(); diagnosticCounter?.pause() }
     }
-    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
 }

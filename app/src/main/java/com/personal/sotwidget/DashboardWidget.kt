@@ -20,6 +20,8 @@ object DashboardWidget {
         else -> Tier.SMALL
     }
 
+    internal fun trendHeight(height:Int,fontScale:Float):Int =
+        (height-(220*fontScale.coerceAtLeast(1f)).toInt()).coerceIn(0,100)
     fun render(context: Context, id: Int, tier: Tier, theme: Int, accent: Int, corner: Int,
                mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long, today: Long,
                interactive: Boolean, battery: BatterySnapshot, week: List<DailySot>,
@@ -105,13 +107,15 @@ object DashboardWidget {
             val focus=WidgetPreferences.dashboardFocus(context,id)
             val showTrends=focus!=WidgetPreferences.DASHBOARD_APPS
             val showApps=focus!=WidgetPreferences.DASHBOARD_TRENDS
-            val showChart = showTrends && week.isNotEmpty() &&
+            val chartHeight=if(showApps) 48 else trendHeight(height,fontScale)
+            val showChart = showTrends && week.isNotEmpty() && chartHeight>=40 &&
                 (!showApps || height >= 350 * fontScale.coerceAtLeast(1f) || apps.isEmpty())
             v.setViewVisibility(R.id.dashboard_chart_title,if(showTrends) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.dashboard_chart_total,if(showTrends) View.VISIBLE else View.GONE)
-            if(!showApps) v.setViewLayoutHeight(R.id.dashboard_chart,100f,android.util.TypedValue.COMPLEX_UNIT_DIP)
+            if(!showApps && showChart) v.setViewLayoutHeight(R.id.dashboard_chart,chartHeight.toFloat(),android.util.TypedValue.COMPLEX_UNIT_DIP)
             v.setViewVisibility(R.id.dashboard_chart, if (showChart) View.VISIBLE else View.GONE)
-            if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors))
+            if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors,
+                if(showApps) 100 else (480f*chartHeight/(width-24).coerceAtLeast(120)).toInt().coerceIn(100,300)))
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
                 week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
             v.setViewVisibility(R.id.dashboard_chart_days, View.GONE)
@@ -161,15 +165,15 @@ object DashboardWidget {
         }
     }
 
-    private fun labeledWeek(week: List<DailySot>, values: List<Float>, accent: Int, colors: SotTheme.Colors): Bitmap {
-        val b = Bitmap.createBitmap(480, 100, Bitmap.Config.ARGB_8888)
+    private fun labeledWeek(week: List<DailySot>, values: List<Float>, accent: Int, colors: SotTheme.Colors, height:Int=100): Bitmap {
+        val b = Bitmap.createBitmap(480, height, Bitmap.Config.ARGB_8888)
         if (week.isEmpty()) return b
         val c = Canvas(b)
-        c.drawBitmap(bars(values, accent, colors.border, 480, 66), 0f, 0f, null)
+        c.drawBitmap(bars(values, accent, colors.border, 480, height-34), 0f, 0f, null)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.secondary; textSize = 19f; textAlign = Paint.Align.CENTER }
         val gap = 9f
         val w = (480f - gap * (week.size - 1)) / week.size
-        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, 90f, p) }
+        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, height-10f, p) }
         return b
     }
 

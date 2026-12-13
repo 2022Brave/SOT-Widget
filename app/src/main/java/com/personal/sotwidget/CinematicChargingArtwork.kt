@@ -9,6 +9,12 @@ import androidx.annotation.RequiresApi
 internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,private val accent:Int) {
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private val box=RectF()
+    // Cinematic artwork always uses a dark optical field, even in Light theme.
+    // Text plates remain opaque and readable independently of the moving material.
+    private val materialBase=if(androidx.core.graphics.ColorUtils.calculateLuminance(colors.panel)>.5)
+        0xFF152231.toInt() else colors.panel
+    private val labelColor=Color.WHITE
+    private val secondaryLabel=0xFFCEDBE8.toInt()
     private val textPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         textAlign=Paint.Align.CENTER
@@ -26,7 +32,7 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
             c.translate((w-side)/2f,(h-side)/2f)
             c.scale(side/220f,side/220f)
             val gpu=backend?:Backend().also { backend=it }
-            val shader=gpu.update(mode,reading,phase,energy,accent,colors.panel)
+            val shader=gpu.update(mode,reading,phase,energy,accent,materialBase)
             paint.shader=shader
             box.set(8f,8f,212f,212f)
             c.drawRoundRect(box,34f,34f,paint)
@@ -37,7 +43,7 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
                 val label=reading.levelText
                 val measured=textPaint.measureText(label)
                 if(measured>185f) textPaint.textSize*=185f/measured
-                textPaint.shader=gpu.glyphShader(phase,energy,accent)
+                textPaint.shader=gpu.glyphShader(phase,energy)
                 c.drawText(label,110f,127f,textPaint)
                 textPaint.shader=null
                 textPaint.style=Paint.Style.STROKE
@@ -46,13 +52,19 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
                 c.drawText(label,110f,127f,textPaint)
                 textPaint.style=Paint.Style.FILL
             } else {
-                paint.color=colors.panel
+                paint.color=materialBase
                 box.set(51f,76f,169f,143f)
                 c.drawRoundRect(box,20f,20f,paint)
-                label(c,reading.levelText,111f,36f,colors.primary,112f)
+                label(c,reading.levelText,111f,36f,labelColor,112f)
             }
-            label(c,reading.powerText,165f,13f,colors.primary,182f)
-            label(c,style.label.uppercase(java.util.Locale.ROOT),39f,10f,colors.secondary,180f)
+            fun plate(value:String,y:Float,size:Float,color:Int) {
+                paint.color=materialBase
+                box.set(19f,y-size-3f,201f,y+5f)
+                c.drawRoundRect(box,8f,8f,paint)
+                label(c,value,y,size,color,174f)
+            }
+            plate(reading.powerText,165f,13f,labelColor)
+            plate(style.label.uppercase(java.util.Locale.ROOT),39f,10f,secondaryLabel)
             return true
         } catch(_:RuntimeException) {
             failed=true
@@ -94,7 +106,7 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
             surface.setFloatUniform("level",if(reading.level in 0..100) reading.level/100f else -1f)
             return surface
         }
-        fun glyphShader(phase:Float,energy:Float,accent:Int):Shader {
+        fun glyphShader(phase:Float,energy:Float):Shader {
             glyph.setFloatUniform("phase",phase.coerceIn(0f,1f))
             glyph.setFloatUniform("energy",energy.coerceIn(0f,1f))
             return glyph
@@ -144,7 +156,7 @@ half4 main(float2 xy) {
         float mask=1.0-smoothstep(thickness-0.018,thickness+0.018,b);
         float ridge=exp(-45.0*abs(b-thickness*0.76));
         float bend=sin(p.x*5.0+a*13.0+t);
-        float3 prism=spectrum(0.21*p.x+0.19*bend+0.14*phase);
+        float3 prism=spectrum(0.21*p.x+0.19*bend+0.14*sin(t));
         col=mix(col,prism*(0.38+0.45*ridge)+accent*0.16,mask);
         col+=ridge*mask*0.22;
     } else {
@@ -162,7 +174,7 @@ half4 main(float2 xy) {
         float light=max(0.0,dot(normal,normalize(float3(-0.5,-0.6,0.8))));
         float rim=pow(1.0-z,2.4);
         float3 chamber=mix(base*0.8,accent*(0.38+light*0.65),liquid);
-        chamber+=spectrum(q.x*0.2+q.y*0.15+phase*0.16)*rim*0.52;
+        chamber+=spectrum(q.x*0.2+q.y*0.15+0.16*sin(t))*rim*0.52;
         chamber+=float3(pow(light,14.0)*0.85);
         col=mix(col,chamber,mask);
     }

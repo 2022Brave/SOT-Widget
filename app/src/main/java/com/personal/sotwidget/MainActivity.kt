@@ -733,7 +733,7 @@ class MainActivity : Activity() {
         }
         chargingDialog = dialog
         dialog.setOnDismissListener {
-            lastRenderDiagnostic=visual.diagnosticResult() ?: lastRenderDiagnostic
+            if(RenderDiagnostics.enabled(this)) lastRenderDiagnostic=visual.diagnosticResult()
             visual.setForeground(false)
             chargingFullVisual = null
             chargingFullStatus = null
@@ -957,9 +957,11 @@ class MainActivity : Activity() {
         val trend = card()
         trend.addView(text("BATTERY HISTORY", 10, muted(), true))
         filterStrip(trend, listOf("Level", "Temperature", "Voltage", "Drain"), batteryMetric) { batteryMetric = it; showTab() }
-        val samples = BatteryHistory.samplesBetween(this, batteryRange.start(), batteryRange.end())
+        val start=batteryRange.start()
+        val end=batteryRange.end()
         val buckets=RangeAnalytics.buckets(batteryRange)
-        val drainSamples=BatteryHistory.samplesBetween(this,batteryRange.start()-3_600_000L,batteryRange.end())
+        val drainSamples=BatteryHistory.samplesBetween(this,start-3_600_000L,end)
+        val samples=drainSamples.filter { it.timestamp>=start }
         val drainStats=BatteryIntelligence.discharge(drainSamples,buckets)
         val points = buckets.mapIndexed { index,bucket ->
             val readings = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
