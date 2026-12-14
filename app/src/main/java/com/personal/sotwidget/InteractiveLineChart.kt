@@ -124,13 +124,16 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
     }
     override fun onDetachedFromWindow() {
         revealAnimator?.cancel(); revealAnimator = null; reveal = 1f
+        MotionPolicy.reset(label)
         super.onDetachedFromWindow()
     }
     fun select(index: Int) {
         if (index !in points.indices) return
+        val changed = selected != index
         selected = index
         label.text = points[index].formatted
         detail.text = points[index].label + " · " + points[index].detail
+        if (changed) MotionPolicy.metricChange(label)
         plot.invalidate()
     }
 }

@@ -60,6 +60,11 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                 if (active) {
                     stroke(alpha(hue,.35f+amount*.35f),2.8f); rect.set(27f,27f,193f,193f)
                     c.drawArc(rect,phase*360f-90f,38f,false,p)
+                    if(amount>0f) {
+                        val angle=(phase*2f*PI-PI/2).toFloat()
+                        fill(alpha(hue,.55f+amount*.35f))
+                        c.drawCircle(110f+83f*cos(angle),110f+83f*sin(angle),2.8f,p)
+                    }
                 }
                 bolt(c,110f,73f,21f,hue)
                 label(c,reading.levelText,110f,116f,39f,colors.primary,133f)
@@ -214,6 +219,8 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     fun diagnosticResult()=diagnosticCounter?.result()
     private var started=0L
     private var pulseUntil=0L
+    private var animationStarted=0L
+    private var wasAnimating=false
     private var framePending=false
     private val frameCallback = Runnable {
         framePending=false
@@ -238,7 +245,7 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         if(foreground==value) return
         foreground=value
         if(value) { started=SystemClock.elapsedRealtime(); invalidate() }
-        else { pulseUntil=0L; cancelFrame(); invalidate() }
+        else { pulseUntil=0L; wasAnimating=false; cancelFrame(); invalidate() }
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
     fun refreshRenderPolicy() {
@@ -254,16 +261,19 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         val animate=foreground && isShown && windowVisibility==VISIBLE && hasWindowFocus() &&
             getGlobalVisibleRect(visibleRect) && hz>0 &&
             (reading.state==ChargingState.CHARGING || now<pulseUntil)
-        val phase=if(animate) ((now-started).coerceAtLeast(0L)%2400L)/2400f else 0f
+        if(animate && !wasAnimating) animationStarted=now
+        wasAnimating=animate
+        val phase=if(animate) ((now-animationStarted).coerceAtLeast(0L)%2400L)/2400f else 0f
+        val entrance=if(animate) SpringMotion.progress(((now-animationStarted)/500f).coerceIn(0f,1f),SpringMotion.soft).coerceIn(0f,1f) else 0f
         // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
-        val energy=if(animate) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f) else 0f
+        val energy=if(animate && reading.state==ChargingState.CHARGING) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f)*entrance else 0f
         val counter=diagnosticCounter
         val measure=counter!=null && animate
         val drawStart=if(measure) SystemClock.elapsedRealtimeNanos() else 0L
         val usedGpu=cinematic.drawIfSupported(canvas,width,height,style,reading,phase,energy,
             showcase && hz>0 && GlassAppearance.enhanced(context) && thermal<PowerManager.THERMAL_STATUS_MODERATE)
         if(!usedGpu) artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
-        if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu) else counter?.pause()
+        if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu,hz) else counter?.pause()
         // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
         if(animate) {
             if(hz >= (display?.refreshRate ?: 60f).toInt()) {
@@ -276,12 +286,12 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus) { cancelFrame(); diagnosticCounter?.pause() }
+        if(!hasWindowFocus) { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
         invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if(isVisible) invalidate() else { cancelFrame(); diagnosticCounter?.pause() }
+        if(isVisible) invalidate() else { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
     }
     override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
 }

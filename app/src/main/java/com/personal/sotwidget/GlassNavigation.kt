@@ -16,6 +16,7 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     private var colors = SotTheme.colors(WidgetPreferences.AMOLED)
     private var accent = SotTheme.accent(WidgetPreferences.ACCENT_CYAN)
     private var position = 0f
+    private var edges = SpringMotion.Edges(0f, 0f)
     private var target = 0
     private var animator: ValueAnimator? = null
     private var initialized = false
@@ -42,26 +43,31 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         if(initialized && target==index) return
         target=index
         animator?.cancel()
-        val from=position
+        val from=edges
         if(!initialized || !animate || !MotionPolicy.enabled(context) || !isAttachedToWindow) {
-            position=index.toFloat(); initialized=true; refreshTints(); invalidate(); return
+            position=index.toFloat(); edges=SpringMotion.Edges(position, position); initialized=true; refreshTints(); invalidate(); return
         }
-        animator=ValueAnimator.ofFloat(from,index.toFloat()).apply {
-            duration=360L; interpolator=MotionPolicy.easing
-            addUpdateListener { position=it.animatedValue as Float; refreshTints(); invalidate() }
+        animator=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=540L; interpolator=android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                edges=SpringMotion.dockEdges(from,index.toFloat(),it.animatedValue as Float,childCount-1)
+                position=edges.center
+                refreshTints(); invalidate()
+            }
             start()
         }
     }
     fun finishMotion() {
-        animator?.cancel(); animator=null; position=target.toFloat(); refreshTints(); invalidate()
+        animator?.cancel(); animator=null; position=target.toFloat(); edges=SpringMotion.Edges(position,position); refreshTints(); invalidate()
     }
     fun refreshTints() {
         // Text remains legible as the indicator travels across intervening tabs.
         val contrast = if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .36) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
         for (i in 0 until childCount) {
             val child = getChildAt(i) as? android.widget.TextView ?: continue
-            val tint = if (kotlin.math.abs(position-i)<.48f) contrast else colors.secondary
-            child.setTextColor(tint); child.compoundDrawables.forEach { it?.setTint(tint) }
+            val amount = (1f - kotlin.math.abs(position-i)*2.1f).coerceIn(0f,1f)
+            val tint = mix(colors.secondary,contrast,amount)
+            if (child.currentTextColor != tint) { child.setTextColor(tint); child.compoundDrawables.forEach { it?.setTint(tint) } }
         }
     }
     override fun dispatchDraw(canvas: Canvas) {
@@ -79,13 +85,20 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         canvas.drawRoundRect(rect,23*d,23*d,paint)
         }
         if(childCount>0) {
-            val pos=position.coerceIn(0f,(childCount-1).toFloat())
-            val a=pos.toInt()
-            val b=(a+1).coerceAtMost(childCount-1)
-            val t=pos-a
-            val left=getChildAt(a); val right=getChildAt(b)
-            rect.set(left.left+(right.left-left.left)*t,left.top.toFloat(),
-                left.right+(right.right-left.right)*t,left.bottom.toFloat())
+            fun edge(index:Float, leftEdge:Boolean):Float {
+                val pos=index.coerceIn(0f,(childCount-1).toFloat())
+                val i=pos.toInt()
+                val j=(i+1).coerceAtMost(childCount-1)
+                val first=getChildAt(i); val second=getChildAt(j)
+                val x=if(leftEdge) first.left else first.right
+                val y=if(leftEdge) second.left else second.right
+                return x+(y-x)*(pos-i)
+            }
+            // Physical coordinates also work with RTL child order.
+            val l=minOf(edge(edges.low,true),edge(edges.high,true))
+            val r=maxOf(edge(edges.low,false),edge(edges.high,false))
+            val child=getChildAt(position.toInt().coerceIn(0,childCount-1))
+            rect.set(l,child.top.toFloat(),r,child.bottom.toFloat())
             if(rect.width()>0f && rect.height()>0f) {
                 if(glass) {
                     lens?.let {
@@ -106,6 +119,10 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         super.dispatchDraw(canvas)
     }
     override fun onDetachedFromWindow() { finishMotion(); super.onDetachedFromWindow() }
+    override fun onWindowVisibilityChanged(visibility:Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if(visibility != VISIBLE) finishMotion()
+    }
     internal fun selectedTab() = target
     internal fun indicatorPosition() = position
     companion object {

@@ -48,6 +48,7 @@ class WidgetConfigActivity : Activity() {
     }
 
     override fun onPause() {
+        if (::opacityLabel.isInitialized) MotionPolicy.reset(opacityLabel)
         DisplayRefreshPolicy.clear(this)
         super.onPause()
     }
@@ -199,8 +200,11 @@ class WidgetConfigActivity : Activity() {
         opacityLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.WHITE)
+            fontFeatureSettings = "tnum"
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        opacitySlider = SeekBar(this).apply {
+        opacitySlider = ElasticSeekBar(this).apply {
+            contentDescription = "Widget background opacity"
             max = 65
             progress = WidgetPreferences.opacity(this@WidgetConfigActivity, widgetId) - 35
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
@@ -210,10 +214,15 @@ class WidgetConfigActivity : Activity() {
         opacitySlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 opacityLabel.text = "Background opacity · \${progress + 35}%"
-                renderPreview()
+                // Opacity changes only the backdrop; don't recreate chart or art bitmaps.
+                updatePreviewOpacity()
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                MotionPolicy.sliderPress(opacityLabel, true)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                MotionPolicy.sliderPress(opacityLabel, false)
+            }
         })
         opacityContent.addView(opacityLabel)
         opacityContent.addView(opacitySlider)
@@ -376,6 +385,15 @@ class WidgetConfigActivity : Activity() {
     private fun selected(group: RadioGroup, fallback: Int): Int =
         (group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Int) ?: fallback
 
+    private fun updatePreviewOpacity() {
+        if (!::previewSurface.isInitialized || !::opacitySlider.isInitialized) return
+        val id = if (telemetryPreview == null) R.id.widget_background else R.id.telemetry_background
+        previewSurface.findViewById<android.widget.ImageView>(id)?.imageAlpha =
+            opacityAlpha(opacitySlider.progress)
+    }
+
+    internal fun opacityAlpha(progress: Int): Int = (progress.coerceIn(0, 65) + 35) * 255 / 100
+
     private fun renderPreview() {
         if (!::previewCard.isInitialized || !::opacitySlider.isInitialized) return
         val theme = selected(themeGroup, WidgetPreferences.AMOLED)
@@ -386,7 +404,7 @@ class WidgetConfigActivity : Activity() {
         val backgroundId = if (telemetryPreview == null) R.id.widget_background else R.id.telemetry_background
         previewSurface.findViewById<android.widget.ImageView>(backgroundId)?.apply {
             setImageResource(SotTheme.widgetBackground(theme, corner, selected(glassFinishGroup, WidgetPreferences.GLASS_STANDARD)))
-            imageAlpha = (opacitySlider.progress + 35) * 255 / 100
+            imageAlpha = opacityAlpha(opacitySlider.progress)
         }
         fun tint(view: View) {
             if (view is TextView) view.setTextColor(colors.primary)

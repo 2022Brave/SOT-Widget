@@ -1,0 +1,86 @@
+package com.personal.sotwidget
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.MotionEvent
+import android.widget.SeekBar
+
+/** Native progress, touch and accessibility with a deforming spring capsule. */
+class ElasticSeekBar(context: Context) : SeekBar(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val density = resources.displayMetrics.density
+    private var stretch = 0f
+    private var animator: ValueAnimator? = null
+    private var held = false
+
+    init {
+        minimumHeight = (48 * density).toInt()
+        val inset = (24 * density).toInt()
+        setPadding(inset, paddingTop, inset, paddingBottom)
+        splitTrack = false
+    }
+
+    private fun settle(target: Float) {
+        animator?.cancel()
+        animator = null
+        if (!MotionPolicy.enabled(context) || !isAttachedToWindow || !isShown) {
+            stretch = 0f
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(stretch, target).apply {
+            duration = if (target > 0f) 140L else 380L
+            interpolator = if (target > 0f) MotionPolicy.easing else MotionPolicy.springPop
+            addUpdateListener {
+                stretch = (it.animatedValue as Float).coerceIn(-.20f, 1f)
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val accepted = super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (accepted && isEnabled) { held = true; settle(1f) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (held) { held = false; settle(0f) }
+        }
+        return accepted
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val left = paddingLeft.toFloat()
+        val right = (width-paddingRight).toFloat()
+        if (right <= left || height <= 0) return
+        val y = height/2f
+        val fraction = ((progress-min).toFloat()/(max-min).coerceAtLeast(1)).coerceIn(0f,1f)
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        val x = if (rtl) right-(right-left)*fraction else left+(right-left)*fraction
+        val start = if (rtl) right else left
+        val accent = progressTintList?.getColorForState(drawableState,Color.CYAN) ?: Color.CYAN
+        val radius = (3.5f+2f*stretch)*density
+        paint.color = (accent and 0x00FFFFFF) or 0x38000000
+        canvas.drawRoundRect(left-radius,y-radius,right+radius,y+radius,radius,radius,paint)
+        paint.color = accent
+        canvas.drawRoundRect(minOf(start,x)-radius,y-radius,maxOf(start,x)+radius,y+radius,radius,radius,paint)
+        val rx=(10f+8f*stretch)*density
+        val ry=(10f-2f*stretch)*density
+        paint.color=(accent and 0x00FFFFFF) or 0x30000000
+        canvas.drawRoundRect(x-rx-3*density,y-ry-3*density,x+rx+3*density,y+ry+3*density,ry+3*density,ry+3*density,paint)
+        paint.color=accent
+        canvas.drawRoundRect(x-rx,y-ry,x+rx,y+ry,ry,ry,paint)
+        paint.color=Color.argb(190,255,255,255)
+        canvas.drawRoundRect(x-rx*.45f,y-ry*.55f,x+rx*.45f,y-ry*.28f,2*density,2*density,paint)
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator=null
+        stretch=0f
+        held=false
+        super.onDetachedFromWindow()
+    }
+}

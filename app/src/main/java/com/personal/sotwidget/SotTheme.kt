@@ -18,7 +18,7 @@ object SotTheme {
         WidgetPreferences.LIQUID_GLASS -> Colors(0xFF090F18.toInt(), 0xFF152231.toInt(), 0xFF405568.toInt(), Color.WHITE, 0xFFCEDBE8.toInt())
         WidgetPreferences.NEO_PIXEL -> Colors(0xFF101514.toInt(), 0xFF18221D.toInt(), 0xFF496658.toInt(), 0xFFF3FFF5.toInt(), 0xFFA9C5B1.toInt())
         WidgetPreferences.LUMINOUS -> Colors(0xFF100D1B.toInt(), 0xFF211A35.toInt(), 0xFF51466D.toInt(), 0xFFF8F4FF.toInt(), 0xFFC8BDE2.toInt())
-        else -> Colors(Color.BLACK, 0xFF0C1016.toInt(), 0xFF222A34.toInt(), Color.WHITE, 0xFFAAB4BE.toInt())
+        else -> Colors(Color.BLACK, 0xFF141417.toInt(), 0xFF303036.toInt(), 0xFFF4F4F5.toInt(), 0xFFAAAFB8.toInt())
     }
     fun accent(choice: Int): Int = when (choice) {
         WidgetPreferences.ACCENT_EMERALD -> 0xFF34D399.toInt()

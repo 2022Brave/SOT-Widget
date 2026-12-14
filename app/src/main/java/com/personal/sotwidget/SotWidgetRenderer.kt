@@ -111,7 +111,7 @@ object SotWidgetRenderer {
                 views.setTextColor(R.id.snapshot_battery, accent)
             }
             if (kind != Kind.COMPACT) {
-                views.setImageViewBitmap(R.id.widget_ring, ringBitmap(accent, progress, theme))
+                views.setImageViewBitmap(R.id.widget_ring, data.ring(accent, progress, theme))
                 views.setContentDescription(R.id.widget_ring, if (hasAccess) "Daily screen-time goal: ${(progress * 100).toInt()} percent" else "Daily screen-time goal: usage access needed")
                 if (kind == Kind.RING) {
                     val showRing = WidgetPreferences.showRing(context, id)
@@ -175,8 +175,8 @@ object SotWidgetRenderer {
         val size = 256
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val stroke = 22f
-        val inset = stroke / 2f + 8f
+        val stroke = 16f
+        val inset = 19f
         val bounds = RectF(inset, inset, size - inset, size - inset)
         val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = stroke
@@ -188,7 +188,18 @@ object SotWidgetRenderer {
             // Solid, restrained ring without the former neon blur.
         }
         canvas.drawArc(bounds, 0f, 360f, false, track)
-        if (progress > 0f) canvas.drawArc(bounds, -90f, 360f * progress, false, arc)
+        val inner = RectF(35f,35f,size-35f,size-35f)
+        track.strokeWidth=3f
+        for (i in 0 until 48) canvas.drawArc(inner,i*7.5f-90f,if(i%4==0) 3.2f else 1.6f,false,track)
+        val value=progress.coerceIn(0f,1f)
+        if(value>0f) {
+            canvas.drawArc(bounds,-90f,360f*value,false,arc)
+            val angle=Math.toRadians((360f*value-90f).toDouble())
+            arc.style=Paint.Style.FILL
+            arc.color=if(theme==WidgetPreferences.LIGHT) 0xFF20252C.toInt() else 0xFFFFFFFF.toInt()
+            canvas.drawCircle(size/2f+(size/2f-inset)*kotlin.math.cos(angle).toFloat(),
+                size/2f+(size/2f-inset)*kotlin.math.sin(angle).toFloat(),3.5f,arc)
+        }
         return bitmap
     }
 }
