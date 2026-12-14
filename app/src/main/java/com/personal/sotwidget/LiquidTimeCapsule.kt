@@ -13,8 +13,6 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.View
-import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -110,14 +108,14 @@ class LiquidTimeCapsule(context: Context, private val colors: SotTheme.Colors, p
         value = reading
         updateDescription()
         rollAnimator?.cancel()
-        // Only a real, changed seconds field rolls. Never animate invented readings.
-        val rollSeconds = samePeriod && previous.matches(TIMER) && reading.matches(TIMER) &&
-            previous.dropLast(2) == reading.dropLast(2)
+        // Roll only consecutive real readings, including minute/hour carry.
+        val rollSeconds = samePeriod && SpringMotion.consecutiveTimer(previous, reading)
         if (expanded && rollSeconds && canAnimate()) {
             oldValue = previous
+            roll = 0f
             rollAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 190L
-                interpolator = MotionPolicy.easing
+                duration = 260L
+                interpolator = MotionPolicy.springEase
                 addUpdateListener { roll = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -243,19 +241,29 @@ class LiquidTimeCapsule(context: Context, private val colors: SotTheme.Colors, p
             canvas.drawText(value, x, base, paint)
             return
         }
-        val prefix = value.dropLast(2)
-        val prefixWidth = paint.measureText(prefix)
-        val suffixWidth = maxOf(paint.measureText(value.takeLast(2)), paint.measureText(oldValue.takeLast(2)))
-        val start = x - (prefixWidth + suffixWidth) / 2
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(prefix, start, base, paint)
-        val suffixStart = start + prefixWidth
+        val digitWidth = ('0'..'9').maxOf { paint.measureText(it.toString()) }
+        val colonWidth = paint.measureText(":")
+        val totalWidth = value.sumOf { (if (it == ':') colonWidth else digitWidth).toDouble() }.toFloat()
+        if (totalWidth > available) paint.textSize *= available / totalWidth
+        val dw = ('0'..'9').maxOf { paint.measureText(it.toString()) }
+        val cw = paint.measureText(":")
+        var left = x - value.sumOf { (if (it == ':') cw else dw).toDouble() }.toFloat() / 2f
         val line = paint.fontSpacing
-        canvas.save()
-        canvas.clipRect(suffixStart, base + paint.ascent(), suffixStart + suffixWidth + density, base + paint.descent())
-        canvas.drawText(oldValue.takeLast(2), suffixStart, base - line * roll, paint)
-        canvas.drawText(value.takeLast(2), suffixStart, base + line * (1f - roll), paint)
-        canvas.restore()
+        paint.textAlign = Paint.Align.CENTER
+        value.forEachIndexed { i, digit ->
+            val cell = if (digit == ':') cw else dw
+            val center = left + cell / 2f
+            if (digit == oldValue[i] || digit == ':') {
+                canvas.drawText(digit.toString(), center, base, paint)
+            } else {
+                canvas.save()
+                canvas.clipRect(left, base + paint.ascent(), left + cell, base + paint.descent())
+                canvas.drawText(oldValue[i].toString(), center, base - line * roll, paint)
+                canvas.drawText(digit.toString(), center, base + line * (1f - roll), paint)
+                canvas.restore()
+            }
+            left += cell
+        }
     }
 
     companion object {
@@ -263,7 +271,7 @@ class LiquidTimeCapsule(context: Context, private val colors: SotTheme.Colors, p
         internal fun spring(t: Float): Float {
             if (t <= 0f) return 0f
             if (t >= 1f) return 1f
-            return (1.0 - exp(-5.8 * t) * cos(10.5 * t)).toFloat().coerceIn(0f, 1.08f)
+            return SpringMotion.progress(t, SpringMotion.settle).coerceIn(0f, 1.08f)
         }
         private fun alpha(color: Int, amount: Float) = (color and 0x00FFFFFF) or ((amount.coerceIn(0f, 1f) * 255).toInt() shl 24)
         private fun blend(a: Int, b: Int, t: Float) = Color.rgb(

@@ -336,7 +336,7 @@ class MainActivity : Activity() {
 
     private fun overviewPage() {
         val c = card()
-        c.background = if (isGlass()) glassSurface(26) else android.graphics.drawable.GradientDrawable(
+        c.background = if (isGlass()) glassSurface(26) else if (WidgetPreferences.theme(this) == WidgetPreferences.AMOLED) shape(panel(), 26, border()) else android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             intArrayOf(panel(), themeColors().canvas)
         ).apply { cornerRadius = dp(26).toFloat(); setStroke(dp(1), border()) }
@@ -414,6 +414,12 @@ class MainActivity : Activity() {
             }
         }
         fun pair(left: View, right: View) {
+            // Stack rather than compress content on narrow windows or large font settings.
+            if (resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.35f) {
+                host.addView(left, params(0, 10))
+                host.addView(right, params(0, 10))
+                return
+            }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             row.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
             row.addView(right, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
