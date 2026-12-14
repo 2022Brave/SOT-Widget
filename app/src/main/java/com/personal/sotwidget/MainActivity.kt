@@ -1190,7 +1190,7 @@ class MainActivity : Activity() {
                 body.addView(text(if(styleSounds) "Selected animation has its own synthesized tone." else "Classic connection, start and completion chimes.",11,muted(),false),params(4,4))
                 val volumeLabel=text("Sound volume · "+ChargingExperience.soundVolume(this)+"%",12,primary(),true)
                 body.addView(volumeLabel,params(8,0))
-                body.addView(android.widget.SeekBar(this).apply {
+                body.addView(ElasticSeekBar(this).apply {
                     max=100
                     progress=ChargingExperience.soundVolume(this@MainActivity)
                     contentDescription="Charging sound volume"

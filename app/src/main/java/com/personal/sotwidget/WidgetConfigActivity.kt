@@ -203,7 +203,8 @@ class WidgetConfigActivity : Activity() {
             fontFeatureSettings = "tnum"
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        opacitySlider = SeekBar(this).apply {
+        opacitySlider = ElasticSeekBar(this).apply {
+            contentDescription = "Widget background opacity"
             max = 65
             progress = WidgetPreferences.opacity(this@WidgetConfigActivity, widgetId) - 35
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
