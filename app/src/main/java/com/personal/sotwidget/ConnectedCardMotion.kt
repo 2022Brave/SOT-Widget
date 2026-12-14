@@ -29,7 +29,7 @@ object ConnectedCardMotion {
                 view.scaleY=scale(origin.height(),view.height)
                 view.alpha=.86f
                 view.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
-                    .setDuration(420L).setStartDelay(0L).setInterpolator(MotionPolicy.easing).start()
+                    .setDuration(460L).setStartDelay(0L).setInterpolator(MotionPolicy.springEase).start()
                 return true
             }
         })
@@ -42,8 +42,8 @@ object ConnectedCardMotion {
                 MotionEvent.ACTION_DOWN -> v.animate().scaleX(.975f).scaleY(.975f).setStartDelay(0L)
                     .setDuration(100L).setInterpolator(MotionPolicy.easing).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f)
-                    .setStartDelay(0L).setDuration(240L)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(.8f)).start()
+                    .setStartDelay(0L).setDuration(320L)
+                    .setInterpolator(MotionPolicy.springPop).start()
             }
             false
         }

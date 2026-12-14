@@ -95,10 +95,12 @@ class InteractiveTrendView(
 
     fun select(index: Int) {
         if (index !in points.indices) return
+        val changed = selectedIndex >= 0 && selectedIndex != index
         selectedIndex = index
         val point = points[index]
         valueLabel.text = point.formatted
         detailLabel.text = point.label + " · " + point.detail
+        if (changed) MotionPolicy.metricChange(valueLabel)
         for (i in columns.indices) {
             val active = i == index
             columns[i].isSelected = active
@@ -119,12 +121,13 @@ class InteractiveTrendView(
             bar.pivotY = bar.layoutParams.height.toFloat()
             bar.scaleY = 0f
             bar.animate().scaleY(1f).setStartDelay(minOf(index, 8) * 30L).setDuration(420L)
-                .setInterpolator(MotionPolicy.easing).start()
+                .setInterpolator(MotionPolicy.springEase).start()
         }
     }
 
     override fun onDetachedFromWindow() {
         fills.forEach { it.animate().cancel(); it.scaleY = 1f }
+        MotionPolicy.reset(valueLabel)
         super.onDetachedFromWindow()
     }
 
