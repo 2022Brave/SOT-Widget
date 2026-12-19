@@ -18,7 +18,20 @@ data class BatteryHistorySample(
     val activelyCharging: Boolean = false,
     val chargeCounterUah: Int? = null,
     val reportedSignedCurrentMa: Float? = null
-)
+) {
+    // Older builds recorded absolute current and cannot prove positive net charging.
+    // Require signed evidence and agreement with the stored power in documented units.
+    val validatedChargingPowerW: Float? get() {
+        val current = reportedSignedCurrentMa ?: return null
+        if (!plugged || !activelyCharging || !currentAvailable ||
+            !current.isFinite() || current <= 0f || current > 30_000f ||
+            voltageV !in 2f..20f || !powerW.isFinite() || powerW <= 0f) return null
+        val expected = voltageV * current / 1000f
+        return powerW.takeIf { abs(it - expected) <= maxOf(0.001f, expected * 0.01f) }
+    }
+    val unverifiedRecordedPowerW: Float? get() =
+        powerW.takeIf { validatedChargingPowerW == null && it.isFinite() && it > 0f }
+}
 
 object BatteryHistory {
     private const val PREFS = "sot_widget_battery_history"
@@ -83,9 +96,9 @@ object BatteryHistory {
                 put("time", item.timestamp)
                 put("level", item.level)
                 put("temp", if (item.temperatureC.isFinite()) item.temperatureC.toDouble() else -273.15)
-                put("voltage", item.voltageV.toDouble())
-                put("current", item.currentMa.toDouble())
-                put("power", item.powerW.toDouble())
+                put("voltage", item.voltageV.takeIf { it.isFinite() }?.toDouble() ?: 0.0)
+                put("current", item.currentMa.takeIf { it.isFinite() }?.toDouble() ?: 0.0)
+                put("power", item.powerW.takeIf { it.isFinite() }?.toDouble() ?: 0.0)
                 put("plugged", item.plugged)
                 put("source", item.source)
                 put("currentAvailable", item.currentAvailable)

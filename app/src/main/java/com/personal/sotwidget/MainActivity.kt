@@ -818,28 +818,36 @@ class MainActivity : Activity() {
         host.addView(live, params(0, 12))
         val records = card()
         records.addView(text("PERSONAL RECORDS", 10, muted(), true))
-        metric(records, "—", "Highest charging speed ever", 25, accent(), "peak_ever")
-        metric(records, "—", "Peak speed this session", 20, primary(), "peak_session")
+        metric(records, "—", "Highest validated battery-side peak", 25, accent(), "peak_ever")
+        metric(records, "—", "Validated peak this session", 20, primary(), "peak_session")
         metric(records, ChargeTracker.sessionCount(this).toString(), "Completed charge sessions", 18, primary(), "charge_count")
-        metric(records, ChargeTracker.peakCharger(this), "Charger associated with all-time peak", 13, primary(), "peak_charger")
+        metric(records, ChargeTracker.peakCharger(this), "Source associated with validated peak", 13, primary(), "peak_charger")
+        ChargeTracker.legacyPeakEver(this)?.let {
+            records.addView(text(String.format(Locale.US, "Earlier recorded peak: %.1f W · unverified", it),
+                12, muted(), false), params(4, 2))
+        }
         records.addView(text("Power is estimated at the battery from battery current × battery voltage, not measured at the charger plug. Peak values are sampled while the app or scheduled worker is active; brief peaks can be missed.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(records, params(0, 12))
         val profiles = card()
         profiles.addView(text("LEARNED CHARGER PROFILES", 10, muted(), true))
         val known = ChargeTracker.chargerProfiles(this)
-        known.firstOrNull { it.second.second.isFinite() && it.second.second>0f }?.let { best ->
-            profiles.addView(text("BEST OBSERVED: " + best.first + " · " +
-                String.format(Locale.US, "%.1f W", best.second.second), 12, accent(), true).apply {
+        known.firstOrNull { it.peakWatts > 0f }?.let { best ->
+            profiles.addView(text("BEST OBSERVED: " + best.label + " · " +
+                String.format(Locale.US, "%.1f W", best.peakWatts), 12, accent(), true).apply {
                 setPadding(0, dp(8), 0, dp(4))
             })
         }
         if (known.isEmpty()) profiles.addView(text("Use your chargers to build recorded source profiles.",12,muted(),false))
-        else if(known.none { it.second.second.isFinite() && it.second.second>0f })
+        else if(known.none { it.peakWatts > 0f })
             profiles.addView(text("No valid charging power has been reported yet. Recorded sessions are retained.",12,muted(),false))
         known.take(6).forEach { item ->
-            val peak=item.second.second
-            metric(profiles,if(peak.isFinite() && peak>0f) String.format(Locale.US,"%.1f W",peak) else "Power unavailable",
-                ChargeTracker.profileLabel(item.first,peak)+" · "+item.second.first+" sessions",16,primary(),null)
+            val peak = item.peakWatts
+            metric(profiles, if (peak > 0f) String.format(Locale.US, "%.1f W", peak) else "Power unavailable",
+                item.label + " · " + item.count + " sessions", 16, primary(), null)
+            item.legacyPeakWatts?.let {
+                profiles.addView(text(String.format(Locale.US, "Earlier recorded peak: %.1f W · unverified", it),
+                    11, muted(), false), params(2, 2))
+            }
         }
         profiles.addView(text("Android does not expose a reliable charger brand/model identifier to ordinary apps. These profiles are inferred from source type and observed electrical behaviour.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(profiles, params(0, 12))
@@ -891,10 +899,14 @@ class MainActivity : Activity() {
                     (session.observedRate?.let { String.format(Locale.US, " · %.1f pp/hour observed", it) } ?: ""),
                 10, muted(), false
             ).apply { setPadding(0, dp(4), 0, 0) })
+            session.legacyPeakWatts?.let {
+                row.addView(text(String.format(Locale.US, "Earlier recorded peak: %.1f W · unverified", it),
+                    11, muted(), false), params(2, 0))
+            }
             history.addView(row)
         }
         if (recentSessions.any { it.peakWatts > 0f }) history.addView(text(
-            "Bars compare recorded session peak battery-side power, not wall-charger output.",
+            "Bars compare validated session peaks at the battery, not wall-charger output. Earlier peaks without signed-current evidence are excluded.",
             10, muted(), false
         ).apply { setPadding(0, dp(8), 0, 0) })
         if (sessions.size > 30) history.addView(text("Showing the latest 30 sessions in the selected range.", 11, muted(), false))
@@ -905,25 +917,25 @@ class MainActivity : Activity() {
         if(sourceStats.isEmpty()) compare.addView(text("No valid completed sessions in this period.",12,muted(),false))
         for(source in sourceStats) {
             compare.addView(text(source.name + " · " + source.sessions + " sessions",14,primary(),true),params(10,2))
-            metric(compare,source.medianPeak?.let { String.format(Locale.US,"%.1f W",it) } ?: "Unavailable","Median recorded session peak",18,readableAccent(),null)
+            metric(compare,source.medianPeak?.let { String.format(Locale.US,"%.1f W",it) } ?: "Unavailable","Median validated session peak",18,readableAccent(),null)
             metric(compare,source.averageGain?.let { String.format(Locale.US,"%+.1f pp",it) } ?: "Unavailable","Mean net battery-level change",16,primary(),null)
             metric(compare,source.gainRate?.let { String.format(Locale.US,"%.1f pp/h",it) } ?: "Insufficient data",
                 "Net gain per hour · "+source.rateSessions+" qualifying sessions",16,primary(),null)
         }
-        compare.addView(text("Compares recorded source types across the selected date range. Rate uses only positive-gain sessions of at least five minutes; pp means percentage points. Not charger output or a prediction of time to full.",11,muted(),false),params(8,0))
+        compare.addView(text("Compares recorded source types across the selected date range. Rate uses sessions of at least five minutes and two percentage points of net gain; pp means percentage points. Not charger output or a prediction of time to full.",11,muted(),false),params(8,0))
         host.addView(compare,params(0,12))
         val power = card()
         power.addView(text("RECORDED CHARGING POWER", 10, muted(), true))
         val samples = BatteryHistory.samplesBetween(this, chargeRange.start(), chargeRange.end())
-            .filter { it.activelyCharging && it.currentAvailable && it.powerW.isFinite() && it.powerW > 0f && (chargeSource == "All" || it.source == chargeSource) }
+            .filter { it.validatedChargingPowerW != null && (chargeSource == "All" || it.source == chargeSource) }
         val powerPoints = RangeAnalytics.buckets(chargeRange).map { bucket ->
             val values = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
-            val peak = values.maxOfOrNull { it.powerW }
+            val peak = values.mapNotNull { it.validatedChargingPowerW }.maxOrNull()
             TrendPoint(bucket.label, peak, peak?.let { String.format(Locale.US, "%.1f W", it) } ?: "No samples", "Highest sampled charging power in interval")
         }
         if (samples.isEmpty()) power.addView(text("No valid power samples. Battery level and session duration are still tracked.", 14, primary(), true), params(10, 0))
         else if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent()), params(10, 0))
-        power.addView(text("Uses new sensor-valid samples only; brief peaks and old readings may be missing.", 11, muted(), false), params(8, 0))
+        power.addView(text("Uses samples with valid voltage and positive signed current; earlier unverified readings and brief missed peaks are excluded.", 11, muted(), false), params(8, 0))
         host.addView(power)
     }
 
@@ -1570,17 +1582,21 @@ class MainActivity : Activity() {
                 }
                 val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                 ChargeTracker.sessions(this).forEach { session ->
-                    add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Peak battery-side power",
+                    add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Validated peak battery-side power",
                         if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
                         "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
                             "; start=" + session.startLevel + "%; end=" + session.endLevel + "%" +
+                            "; legacyUnverifiedPeak=" + (session.legacyPeakWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable") +
                             "; observedCounterChange=" + (session.chargeGainMah?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable") +
                             "; observedLevelRate=" + (session.observedRate?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: "Unavailable"))
                 }
                 ChargeTracker.chargerProfiles(this).forEach { profile ->
-                    add("Charger profile", "", profile.first, if (profile.second.second > 0f) String.format(Locale.US, "%.2f W", profile.second.second) else "Unavailable",
-                        "Sessions=" + profile.second.first)
+                    add("Charger profile", "", profile.label, if (profile.peakWatts > 0f) String.format(Locale.US, "%.2f W", profile.peakWatts) else "Unavailable",
+                        "Sessions=" + profile.count +
+                            "; legacyUnverifiedPeak=" + (profile.legacyPeakWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable"))
                 }
+                add("Battery", exportedAt, "Validated all-time battery-side peak", ChargeTracker.peakEver(this).takeIf { it > 0f }?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable",
+                    "LegacyUnverifiedPeak=" + (ChargeTracker.legacyPeakEver(this)?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable"))
                 add("Battery", exportedAt, "Level", if (snapshot.level >= 0) snapshot.level.toString() + "%" else "Unavailable")
                 add("Battery", exportedAt, "Health state", BatteryMonitor.healthLabel(snapshot.health))
                 add("Battery", exportedAt, "Temperature", if (snapshot.hasTemperature) String.format(Locale.US, "%.1f °C", snapshot.temperatureC) else "Unavailable")
@@ -1592,12 +1608,12 @@ class MainActivity : Activity() {
                 BatteryHistory.samples(this).forEach { sample ->
                     add("Battery history", dateFormat.format(java.util.Date(sample.timestamp)), "Battery level",
                         sample.level.toString() + "%",
-                        String.format(Locale.US, "Temperature=%s; Voltage=%s; ReportedSignedCurrent=%s; ChargingPower=%s; Source=%s; Counter=%s",
+                        String.format(Locale.US, "Temperature=%s; Voltage=%s; ReportedSignedCurrent=%s; ValidatedChargingPower=%s; Source=%s; Counter=%s; LegacyUnverifiedPower=%s",
                             if (sample.temperatureC in -30f..100f) String.format(Locale.US, "%.1f°C", sample.temperatureC) else "Unavailable", if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
                             sample.reportedSignedCurrentMa?.let { String.format(Locale.US, "%.1fmA", it) } ?: "Unavailable",
-                            if (sample.activelyCharging && sample.currentAvailable && sample.powerW > 0f)
-                                String.format(Locale.US, "%.2fW", sample.powerW) else "Unavailable", sample.source,
-                            sample.chargeCounterUah?.let { String.format(Locale.US, "%.1fmAh", it / 1000.0) } ?: "Unavailable"))
+                            sample.validatedChargingPowerW?.let { String.format(Locale.US, "%.2fW", it) } ?: "Unavailable", sample.source,
+                            sample.chargeCounterUah?.let { String.format(Locale.US, "%.1fmAh", it / 1000.0) } ?: "Unavailable",
+                             sample.unverifiedRecordedPowerW?.let { String.format(Locale.US, "%.2fW", it) } ?: "Unavailable"))
                 }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                     writer.appendLine("Section,Date,Metric,Value,Details")

@@ -54,4 +54,79 @@ class ChargeSessionPersistenceTest {
         assertNull(samples.last().reportedSignedCurrentMa)
         assertEquals("USB", samples.last().source)
     }
+
+    @Test fun oldPositivePeaksDoNotMaskNewSmallerValidatedPeaks() {
+        val context = RuntimeEnvironment.getApplication()
+        val p = context.getSharedPreferences("sot_widget_charging", android.content.Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        p.edit()
+            .putFloat("peak_w_ever", 55f)
+            .putString("peak_charger", "AC · 50W+")
+            .putLong("session_start", now - 600_000L)
+            .putInt("session_start_level", 17)
+            .putString("session_source", "AC")
+            .putString("session_charger", "AC · 50W+")
+            .putFloat("session_peak_w", 55f)
+            .putString("sessions", """[{"started":${now-900000},"ended":${now-600001},"duration":299999,"startLevel":10,"endLevel":17,"peakW":55,"charger":"AC · 50W+"}]""")
+            .putString("charger_profiles", """{"AC · 50W+":{"count":1,"peakW":55}}""")
+            .apply()
+        assertEquals(0f, ChargeTracker.peakEver(context), .001f)
+        assertEquals(0f, ChargeTracker.currentSessionPeak(context), .001f)
+        assertEquals(55f, ChargeTracker.legacyPeakEver(context)!!, .001f)
+        val legacySession = ChargeTracker.sessions(context).single()
+        assertEquals(0f, legacySession.peakWatts, .001f)
+        assertEquals(55f, legacySession.legacyPeakWatts!!, .001f)
+        assertEquals("AC · power not reported", legacySession.charger)
+
+        ChargeTracker.sample(context, b.copy(voltageMv = 4000, currentUa = 2000000))
+        assertEquals(8f, ChargeTracker.currentSessionPeak(context), .001f)
+        assertEquals(8f, ChargeTracker.peakEver(context), .001f)
+        ChargeTracker.sample(context, b.copy(level = 20, plugged = 0,
+            status = BatteryManager.BATTERY_STATUS_DISCHARGING, source = "On battery"))
+        val sessions = ChargeTracker.sessions(context)
+        assertEquals(2, sessions.size)
+        assertEquals(8f, sessions.first().peakWatts, .001f)
+        assertEquals(55f, sessions.first().legacyPeakWatts!!, .001f)
+        assertEquals(55f, sessions.last().legacyPeakWatts!!, .001f)
+        assertEquals(8.0, BatteryIntelligence.compare(sessions).single().medianPeak!!, .001)
+        val profiles = ChargeTracker.chargerProfiles(context)
+        assertEquals(2, profiles.sumOf { it.count })
+        assertEquals(8f, profiles.first().peakWatts, .001f)
+        assertEquals(55f, profiles.first().legacyPeakWatts!!, .001f)
+        assertEquals("AC · legacy power unverified", profiles.last().label)
+        assertEquals(0f, profiles.last().peakWatts, .001f)
+        assertEquals(55f, profiles.last().legacyPeakWatts!!, .001f)
+        assertEquals(55f, ChargeTracker.legacyPeakEver(context)!!, .001f)
+    }
+
+    @Test fun historyRequiresSignedPositiveCurrentAndMatchingVoltage() {
+        val base = BatteryHistorySample(100L, 20, 20.8f, 4f, 2000f, 8f, true, "AC",
+            currentAvailable = true, activelyCharging = true, reportedSignedCurrentMa = 2000f)
+        assertEquals(8f, base.validatedChargingPowerW!!, .001f)
+        assertNull(base.unverifiedRecordedPowerW)
+        for (unverified in listOf(base.copy(reportedSignedCurrentMa = null),
+            base.copy(reportedSignedCurrentMa = -2000f), base.copy(reportedSignedCurrentMa = 0f),
+            base.copy(voltageV = .003f), base.copy(powerW = 80f), base.copy(plugged = false),
+            base.copy(activelyCharging = false), base.copy(currentAvailable = false))) {
+            assertNull(unverified.validatedChargingPowerW)
+            assertEquals(unverified.powerW, unverified.unverifiedRecordedPowerW!!, .001f)
+        }
+        assertNull(base.copy(powerW = 0f).unverifiedRecordedPowerW)
+        assertNull(base.copy(powerW = Float.NaN).validatedChargingPowerW)
+        assertNull(b.copy(voltageMv = 4000, currentUa = 2000000, observationAvailable = false).chargingPowerW)
+    }
+
+    @Test fun legacySamplesSurviveHistoryRewriteWithoutBecomingValidated() {
+        val context = RuntimeEnvironment.getApplication()
+        val now = System.currentTimeMillis()
+        val p = context.getSharedPreferences("sot_widget_battery_history", android.content.Context.MODE_PRIVATE)
+        p.edit().putString("samples", """[{"time":${now-600000},"level":17,"temp":20.8,"voltage":4,"current":2000,"power":8,"plugged":true,"source":"AC","currentAvailable":true,"activelyCharging":true}]""").apply()
+        BatteryHistory.record(context, b.copy(voltageMv = 4000, currentUa = 2000000), now)
+        val samples = BatteryHistory.samplesBetween(context, now - 600000, now + 1)
+        assertEquals(2, samples.size)
+        assertEquals(8f, samples.first().unverifiedRecordedPowerW!!, .001f)
+        assertNull(samples.first().validatedChargingPowerW)
+        assertEquals(8f, samples.last().validatedChargingPowerW!!, .001f)
+    }
+
 }

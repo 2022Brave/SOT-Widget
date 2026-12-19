@@ -32,7 +32,7 @@ object BatteryIntelligence {
                 val peaks=rows.map { it.peakWatts.toDouble() }.filter { it.isFinite() && it>0 }.sorted()
                 val median=if(peaks.isEmpty()) null else (peaks[(peaks.size-1)/2]+peaks[peaks.size/2])/2.0
                 val gains=rows.filter { it.startLevel in 0..100 && it.endLevel in 0..100 }
-                val qualified=gains.filter { it.durationMs>=300_000L && it.endLevel>it.startLevel }
+                val qualified=gains.filter { it.observedRate != null }
                 val time=qualified.sumOf { it.durationMs }
                 val rate=if(time>0) qualified.sumOf { it.endLevel-it.startLevel }*3_600_000.0/time else null
                 Source(source,rows.size,median,gains.takeIf { it.isNotEmpty() }?.map { it.endLevel-it.startLevel }?.average(),rate,qualified.size)

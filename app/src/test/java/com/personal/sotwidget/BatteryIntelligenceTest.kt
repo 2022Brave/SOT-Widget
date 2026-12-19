@@ -31,7 +31,7 @@ class BatteryIntelligenceTest {
     @Test fun compareUsesOnlyValidPeakAndQualifyingGainSessions() {
         val sessions=listOf(ChargeSession(1,3600001,3600000,20,40,20f,"AC · 18–29W"),
             ChargeSession(1,1800001,1800000,40,50,40f,"AC · 30–49W"),
-            ChargeSession(1,60001,60000,50,51,0f,"AC · low-power"),
+            ChargeSession(1,600001,600000,50,51,0f,"AC · low-power", legacyPeakWatts = 100f),
             ChargeSession(1,3600001,3600000,-1,70,Float.NaN,"AC · low-power"))
         val source=BatteryIntelligence.compare(sessions).single()
         assertEquals(4,source.sessions)

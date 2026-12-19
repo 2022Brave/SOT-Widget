@@ -13,11 +13,20 @@ data class ChargeSession(
     val peakWatts: Float,
     val charger: String,
     val startCounterUah: Int? = null,
-    val endCounterUah: Int? = null
+    val endCounterUah: Int? = null,
+    // Old aggregates lack signed-current evidence. Retain them, but never rank them.
+    val legacyPeakWatts: Float? = null
 ) {
     val chargeGainMah: Double? get() = ObservedChargeProgress.counterGainMah(startCounterUah, endCounterUah)
     val observedRate: Double? get() = ObservedChargeProgress.rate(startLevel, endLevel, durationMs)
 }
+
+data class ChargerProfile(
+    val label: String,
+    val count: Int,
+    val peakWatts: Float,
+    val legacyPeakWatts: Float? = null
+)
 
 object ChargeTracker {
     private const val PREFS = "sot_widget_charging"
@@ -33,6 +42,11 @@ object ChargeTracker {
     private const val KEY_SESSION_COUNT = "session_count"
     private const val KEY_SESSIONS = "sessions"
     private const val KEY_PROFILES = "charger_profiles"
+    private const val KEY_VALID_SESSION_PEAK = "validated_session_peak_w"
+    private const val KEY_VALID_LAST_PEAK = "validated_last_session_peak_w"
+    private const val KEY_VALID_PEAK_EVER = "validated_peak_w_ever"
+    private const val KEY_VALID_PEAK_CHARGER = "validated_peak_charger"
+    private const val KEY_VALID_PROFILES = "validated_charger_profiles"
     private const val KEY_CYCLE_LAST_LEVEL = "cycle_last_level"
     private const val KEY_CYCLE_LAST_TIME = "cycle_last_time"
     private const val KEY_CYCLE_LAST_PLUGGED = "cycle_last_plugged"
@@ -81,20 +95,20 @@ object ChargeTracker {
             val source = ObservedChargeProgress.mergeSource(previousSource, snapshot.source)
             if (source != previousSource) {
                 p.edit().putString(KEY_SESSION_SOURCE, source)
-                    .putString(KEY_SESSION_CHARGER, source + " · " + powerBand(p.getFloat(KEY_SESSION_PEAK, 0f))).apply()
+                    .putString(KEY_SESSION_CHARGER, source + " · " + powerBand(p.getFloat(KEY_VALID_SESSION_PEAK, 0f))).apply()
             }
         }
         if (!isActivelyCharging(snapshot)) return
         if (p.getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
         val watts = snapshot.chargingPowerW ?: return
-        val currentPeak = p.getFloat(KEY_SESSION_PEAK, 0f)
+        val currentPeak = positivePower(p.getFloat(KEY_VALID_SESSION_PEAK, 0f))
         if (watts > currentPeak) {
             val fingerprint = (p.getString(KEY_SESSION_SOURCE, snapshot.source) ?: snapshot.source) + " · " + powerBand(watts)
-            p.edit().putFloat(KEY_SESSION_PEAK, watts).putString(KEY_SESSION_CHARGER, fingerprint).apply()
+            p.edit().putFloat(KEY_VALID_SESSION_PEAK, watts).putString(KEY_SESSION_CHARGER, fingerprint).apply()
         }
-        if (watts > p.getFloat(KEY_PEAK_EVER, 0f)) {
-            p.edit().putFloat(KEY_PEAK_EVER, watts)
-                .putString(KEY_PEAK_CHARGER, chargerFingerprint(snapshot, watts))
+        if (watts > positivePower(p.getFloat(KEY_VALID_PEAK_EVER, 0f))) {
+            p.edit().putFloat(KEY_VALID_PEAK_EVER, watts)
+                .putString(KEY_VALID_PEAK_CHARGER, chargerFingerprint(snapshot, watts))
                 .apply()
         }
     }
@@ -112,7 +126,8 @@ object ChargeTracker {
             .putInt(KEY_START_LEVEL, snapshot.level)
             .putInt(KEY_START_COUNTER, snapshot.remainingChargeUah ?: -1)
             .putString(KEY_SESSION_SOURCE, snapshot.source)
-            .putFloat(KEY_SESSION_PEAK, snapshot.chargingPowerW ?: 0f)
+            .remove(KEY_SESSION_PEAK)
+            .putFloat(KEY_VALID_SESSION_PEAK, snapshot.chargingPowerW ?: 0f)
             .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot, snapshot.chargingPowerW ?: 0f))
             .apply()
     }
@@ -122,8 +137,12 @@ object ChargeTracker {
         val start = p.getLong(KEY_SESSION_START, 0L)
         if (start == 0L) return
         val ended = System.currentTimeMillis()
-        val peak = p.getFloat(KEY_SESSION_PEAK, 0f)
-        val charger = p.getString(KEY_SESSION_CHARGER, "Unknown charger") ?: "Unknown charger"
+        val peak = positivePower(p.getFloat(KEY_VALID_SESSION_PEAK, 0f))
+        val legacyPeak = positivePower(p.getFloat(KEY_SESSION_PEAK, 0f))
+        val source = p.getString(KEY_SESSION_SOURCE, null)
+            ?: p.getString(KEY_SESSION_CHARGER, "Unknown charger")?.substringBefore(" · ")
+            ?: "Unknown charger"
+        val charger = source + " · " + powerBand(peak)
         val session = JSONObject().apply {
             put("started", start)
             put("ended", ended)
@@ -132,7 +151,8 @@ object ChargeTracker {
             put("endLevel", endLevel)
             p.getInt(KEY_START_COUNTER, -1).takeIf { it > 0 }?.let { put("startCounterUah", it) }
             endCounterUah?.let { put("endCounterUah", it) }
-            put("peakW", peak.toDouble())
+            put("peakW", legacyPeak.toDouble()) // Preserve pre-upgrade aggregate if present.
+            put("validatedPeakW", peak.toDouble())
             put("charger", charger)
         }
         val old = try { JSONArray(p.getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
@@ -142,27 +162,33 @@ object ChargeTracker {
             val item = old.optJSONObject(i)
             if (item != null) updated.put(item)
         }
-        val profiles = try { JSONObject(p.getString(KEY_PROFILES, "{}")) } catch (_: Exception) { JSONObject() }
-        val profile = profiles.optJSONObject(charger) ?: JSONObject()
+        val profiles = try { JSONObject(p.getString(KEY_VALID_PROFILES, "{}")) } catch (_: Exception) { JSONObject() }
+        val profileName = if (peak == 0f && legacyPeak > 0f) source + " · legacy power unverified" else charger
+        val profile = profiles.optJSONObject(profileName) ?: JSONObject()
         profile.put("count", profile.optInt("count", 0) + 1)
-        profile.put("peakW", maxOf(profile.optDouble("peakW", 0.0), peak.toDouble()))
-        profiles.put(charger, profile)
+        profile.put("validatedPeakW", maxOf(positivePower(profile.optDouble("validatedPeakW", 0.0).toFloat()), peak).toDouble())
+        profile.put("legacyPeakW", maxOf(positivePower(profile.optDouble("legacyPeakW", 0.0).toFloat()), legacyPeak).toDouble())
+        profiles.put(profileName, profile)
         p.edit()
             .putString(KEY_SESSIONS, updated.toString())
-            .putString(KEY_PROFILES, profiles.toString())
+            .putString(KEY_VALID_PROFILES, profiles.toString())
             .putInt(KEY_SESSION_COUNT, p.getInt(KEY_SESSION_COUNT, 0) + 1)
-            .putFloat(KEY_LAST_SESSION_PEAK, peak)
+            .putFloat(KEY_LAST_SESSION_PEAK, legacyPeak)
+            .putFloat(KEY_VALID_LAST_PEAK, peak)
             .remove(KEY_SESSION_START)
             .remove(KEY_START_LEVEL)
             .remove(KEY_START_COUNTER)
             .remove(KEY_SESSION_SOURCE)
             .remove(KEY_SESSION_PEAK)
+            .remove(KEY_VALID_SESSION_PEAK)
             .remove(KEY_SESSION_CHARGER)
             .apply()
         // "Since last charge" starts when charging stops, not when a full battery is reached.
         WidgetPreferences.setLastFullCharge(context, ended)
         WidgetUpdater.refresh(context)
     }
+
+    private fun positivePower(value: Float): Float = value.takeIf { it.isFinite() && it > 0f } ?: 0f
 
     internal fun powerBand(peakWatts:Float):String = when {
         !peakWatts.isFinite() || peakWatts<=0f -> "power not reported"
@@ -228,12 +254,13 @@ object ChargeTracker {
     fun sessionStart(context: Context): Long = prefs(context).getLong(KEY_SESSION_START, 0L)
     fun currentSessionPeak(context: Context): Float {
         val p = prefs(context)
-        return if (p.getLong(KEY_SESSION_START, 0L) > 0L) p.getFloat(KEY_SESSION_PEAK, 0f)
-        else p.getFloat(KEY_LAST_SESSION_PEAK, 0f)
+        return positivePower(if (p.getLong(KEY_SESSION_START, 0L) > 0L) p.getFloat(KEY_VALID_SESSION_PEAK, 0f)
+        else p.getFloat(KEY_VALID_LAST_PEAK, 0f))
     }
-    fun peakEver(context: Context): Float = prefs(context).getFloat(KEY_PEAK_EVER, 0f).takeIf { it.isFinite() && it > 0f } ?: 0f
+    fun peakEver(context: Context): Float = positivePower(prefs(context).getFloat(KEY_VALID_PEAK_EVER, 0f))
     fun peakCharger(context: Context): String = if (peakEver(context) > 0f)
-        prefs(context).getString(KEY_PEAK_CHARGER, "Not recorded") ?: "Not recorded" else "Not recorded"
+        prefs(context).getString(KEY_VALID_PEAK_CHARGER, "Not recorded") ?: "Not recorded" else "Not recorded"
+    fun legacyPeakEver(context: Context): Float? = positivePower(prefs(context).getFloat(KEY_PEAK_EVER, 0f)).takeIf { it > 0f }
     fun sessionGain(context: Context, level: Int): Int? {
         val p = prefs(context)
         val start = p.getInt(KEY_START_LEVEL, -1)
@@ -257,28 +284,38 @@ object ChargeTracker {
         val array = try { JSONArray(prefs(context).getString(KEY_SESSIONS, "[]")) } catch (_: Exception) { JSONArray() }
         return (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val peak = positivePower(o.optDouble("validatedPeakW", 0.0).toFloat())
+            val legacy = positivePower(o.optDouble("peakW", 0.0).toFloat()).takeIf { it > 0f }
+            val source = o.optString("charger", "Unknown charger").substringBefore(" · ")
             ChargeSession(o.optLong("started"), o.optLong("ended"), o.optLong("duration"),
-                o.optInt("startLevel", -1), o.optInt("endLevel", -1),
-                o.optDouble("peakW", 0.0).toFloat().takeIf { it.isFinite() && it > 0f } ?: 0f,
-                profileLabel(o.optString("charger", "Unknown charger"), o.optDouble("peakW", 0.0).toFloat()),
-                o.optInt("startCounterUah", -1).takeIf { it > 0 }, o.optInt("endCounterUah", -1).takeIf { it > 0 })
+                o.optInt("startLevel", -1), o.optInt("endLevel", -1), peak,
+                source + " · " + powerBand(peak),
+                o.optInt("startCounterUah", -1).takeIf { it > 0 }, o.optInt("endCounterUah", -1).takeIf { it > 0 }, legacy)
         }
     }
 
-    fun chargerProfiles(context: Context): List<Pair<String, Pair<Int, Float>>> {
-        val obj = try { JSONObject(prefs(context).getString(KEY_PROFILES, "{}")) } catch (_: Exception) { JSONObject() }
-        val result = mutableListOf<Pair<String, Pair<Int, Float>>>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val value = obj.optJSONObject(key) ?: continue
-            result.add(key to (value.optInt("count") to value.optDouble("peakW").toFloat()))
+    fun chargerProfiles(context: Context): List<ChargerProfile> {
+        val p = prefs(context)
+        fun read(key: String, legacy: Boolean): List<ChargerProfile> {
+            val obj = try { JSONObject(p.getString(key, "{}")) } catch (_: Exception) { JSONObject() }
+            val result = mutableListOf<ChargerProfile>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                val value = obj.optJSONObject(name) ?: continue
+                val peak = if (legacy) 0f else positivePower(value.optDouble("validatedPeakW", 0.0).toFloat())
+                val old = positivePower(value.optDouble(if (legacy) "peakW" else "legacyPeakW", 0.0).toFloat()).takeIf { it > 0f }
+                val label = name.substringBefore(" · ") + " · " +
+                    (if (peak == 0f && old != null) "legacy power unverified" else powerBand(peak))
+                result.add(ChargerProfile(label, value.optInt("count").coerceAtLeast(0), peak, old))
+            }
+            return result
         }
-        // Normalize legacy zero/invalid-power profiles on read without deleting sessions.
-        return result.groupBy { profileLabel(it.first, it.second.second) }.map { (label, rows) ->
-            label to (rows.sumOf { it.second.first } to
-                (rows.map { it.second.second }.filter { it.isFinite() && it > 0f }.maxOrNull() ?: 0f))
-        }.sortedByDescending { it.second.second }
+        return (read(KEY_PROFILES, true) + read(KEY_VALID_PROFILES, false))
+            .groupBy { it.label }.map { (label, rows) ->
+                ChargerProfile(label, rows.sumOf { it.count }, rows.maxOf { it.peakWatts },
+                    rows.mapNotNull { it.legacyPeakWatts }.maxOrNull())
+            }.sortedWith(compareByDescending<ChargerProfile> { it.peakWatts }.thenByDescending { it.count })
     }
 
     // Compatibility with the first release's full-charge tracker entry points.
