@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private var cachedBootSot = 0L
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
+    private var lastWidgetChargeKey: Triple<Int, Int, Int>? = null
     private val exportRequestCode = 7101
     private var previousInteractive: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -156,6 +157,7 @@ class MainActivity : Activity() {
             IntentFilter(Intent.ACTION_BATTERY_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         handler.removeCallbacks(tick)
         handler.post(tick)
+        WidgetUpdater.schedule(this)
         WidgetUpdater.refresh(this)
         if (UpdateManager.savedTargetVersionCode(this) > 0 &&
             BuildConfig.VERSION_CODE >= UpdateManager.savedTargetVersionCode(this)) {
@@ -790,7 +792,9 @@ class MainActivity : Activity() {
         live.addView(visual, LinearLayout.LayoutParams(-1, dp(208)))
         metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
         metric(live, "—", "Observed battery-level change this session", 18, primary(), "charge_gain")
-        metric(live, "—", "Time in current session", 18, primary(), "charge_duration")
+        metric(live, "—", "Time in current session (includes pauses)", 18, primary(), "charge_duration")
+        metric(live, "—", "Observed remaining-charge change", 18, primary(), "charge_counter_gain")
+        metric(live, "—", "Observed session rate · not instantaneous", 18, primary(), "charge_rate")
         val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refreshStyleChoices() {
             styles.removeAllViews()
@@ -852,13 +856,16 @@ class MainActivity : Activity() {
         if (sessions.isNotEmpty()) metric(history, SotCalculator.formattedTime(sessions.map { it.durationMs }.average().toLong()), "Average recorded duration", 18, primary(), null)
         if (sessions.isEmpty()) history.addView(text("No completed sessions recorded in this range.", 12, muted(), false))
         val recentSessions = sessions.take(30)
-        if (recentSessions.isNotEmpty()) {
+        if (recentSessions.any { it.peakWatts > 0f }) {
             val dates = java.text.SimpleDateFormat("dd/MM", Locale.getDefault())
             history.addView(InteractiveTrendView(this, recentSessions.asReversed().map { session ->
                 TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts.takeIf { it > 0f },
                     if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Unavailable",
                     SotCalculator.formattedTime(session.durationMs) + " · " + session.startLevel + "% → " + session.endLevel + "%")
             }, themeColors(), readableAccent()), params(10, 6))
+        }
+        if (recentSessions.isNotEmpty() && recentSessions.none { it.peakWatts > 0f }) {
+            history.addView(text("No valid power peaks in these sessions. Recorded battery-level gains are shown below.", 12, muted(), false), params(8, 4))
         }
         val maxPeak = (recentSessions.maxOfOrNull { it.peakWatts } ?: 1f).coerceAtLeast(1f)
         recentSessions.forEach { session ->
@@ -878,14 +885,16 @@ class MainActivity : Activity() {
                 progressTintList = android.content.res.ColorStateList.valueOf(accent())
                 progressBackgroundTintList = android.content.res.ColorStateList.valueOf(border())
             }
-            row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
+            if (session.peakWatts > 0f) row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
             row.addView(text(
-                SotCalculator.formattedTime(session.durationMs) + " · " + session.charger,
+                SotCalculator.formattedTime(session.durationMs) + " · " + session.charger +
+                    (session.chargeGainMah?.let { String.format(Locale.US, " · %+.1f mAh", it) } ?: "") +
+                    (session.observedRate?.let { String.format(Locale.US, " · %.1f pp/hour observed", it) } ?: ""),
                 10, muted(), false
             ).apply { setPadding(0, dp(4), 0, 0) })
             history.addView(row)
         }
-        if (recentSessions.isNotEmpty()) history.addView(text(
+        if (recentSessions.any { it.peakWatts > 0f }) history.addView(text(
             "Bars compare recorded session peak battery-side power, not wall-charger output.",
             10, muted(), false
         ).apply { setPadding(0, dp(8), 0, 0) })
@@ -1564,7 +1573,9 @@ class MainActivity : Activity() {
                     add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Peak battery-side power",
                         if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
                         "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
-                            "; start=" + session.startLevel + "%; end=" + session.endLevel + "%")
+                            "; start=" + session.startLevel + "%; end=" + session.endLevel + "%" +
+                            "; observedCounterChange=" + (session.chargeGainMah?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable") +
+                            "; observedLevelRate=" + (session.observedRate?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: "Unavailable"))
                 }
                 ChargeTracker.chargerProfiles(this).forEach { profile ->
                     add("Charger profile", "", profile.first, if (profile.second.second > 0f) String.format(Locale.US, "%.2f W", profile.second.second) else "Unavailable",
@@ -1572,7 +1583,8 @@ class MainActivity : Activity() {
                 }
                 add("Battery", exportedAt, "Level", if (snapshot.level >= 0) snapshot.level.toString() + "%" else "Unavailable")
                 add("Battery", exportedAt, "Health state", BatteryMonitor.healthLabel(snapshot.health))
-                add("Battery", exportedAt, "Temperature", String.format(Locale.US, "%.1f °C", snapshot.temperatureC))
+                add("Battery", exportedAt, "Temperature", if (snapshot.hasTemperature) String.format(Locale.US, "%.1f °C", snapshot.temperatureC) else "Unavailable")
+                add("Battery", exportedAt, "Remaining charge counter", snapshot.remainingChargeUah?.let { String.format(Locale.US, "%.1f mAh", it / 1000.0) } ?: "Unavailable")
                 add("Battery", exportedAt, "Voltage", if (snapshot.hasVoltage) String.format(Locale.US, "%.3f V", snapshot.voltageV) else "Unavailable")
                 add("Battery", exportedAt, "Current", reportedCurrent(snapshot))
                 add("Battery", exportedAt, "Hardware cycle count", if (snapshot.cycleCount >= 0) snapshot.cycleCount.toString() else "Not exposed")
@@ -1580,10 +1592,12 @@ class MainActivity : Activity() {
                 BatteryHistory.samples(this).forEach { sample ->
                     add("Battery history", dateFormat.format(java.util.Date(sample.timestamp)), "Battery level",
                         sample.level.toString() + "%",
-                        String.format(Locale.US, "Temperature=%.1f°C; Voltage=%s; CurrentMagnitude=%.0fmA; ChargingPower=%s; Source=%s",
-                            sample.temperatureC, if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
-                            sample.currentMa, if (sample.activelyCharging && sample.currentAvailable && sample.powerW > 0f)
-                                String.format(Locale.US, "%.2fW", sample.powerW) else "Unavailable", sample.source))
+                        String.format(Locale.US, "Temperature=%s; Voltage=%s; ReportedSignedCurrent=%s; ChargingPower=%s; Source=%s; Counter=%s",
+                            if (sample.temperatureC in -30f..100f) String.format(Locale.US, "%.1f°C", sample.temperatureC) else "Unavailable", if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
+                            sample.reportedSignedCurrentMa?.let { String.format(Locale.US, "%.1fmA", it) } ?: "Unavailable",
+                            if (sample.activelyCharging && sample.currentAvailable && sample.powerW > 0f)
+                                String.format(Locale.US, "%.2fW", sample.powerW) else "Unavailable", sample.source,
+                            sample.chargeCounterUah?.let { String.format(Locale.US, "%.1fmAh", it / 1000.0) } ?: "Unavailable"))
                 }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                     writer.appendLine("Section,Date,Metric,Value,Details")
@@ -1638,7 +1652,9 @@ class MainActivity : Activity() {
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
         val now = System.currentTimeMillis()
-        if (now - lastWidgetRefreshAt >= 30_000L) {
+        val widgetChargeKey = Triple(b.plugged, b.status, b.level)
+        if (b.observationAvailable && (widgetChargeKey != lastWidgetChargeKey || now - lastWidgetRefreshAt >= 30_000L)) {
+            lastWidgetChargeKey = widgetChargeKey
             lastWidgetRefreshAt = now
             WidgetUpdater.refresh(this)
         }
@@ -1700,6 +1716,8 @@ class MainActivity : Activity() {
             else -> "Estimated battery-side power using positive net current and reported voltage."
         })
         put("charge_gain", ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
+        put("charge_counter_gain", ChargeTracker.sessionChargeGainMah(this, b)?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable")
+        put("charge_rate", ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Needs ≥5 min and ≥2 pp gain" else "No active session")
         put("charge_count", ChargeTracker.sessionCount(this).toString())
         put("peak_charger", ChargeTracker.peakCharger(this))
         put("charge_source", b.source)

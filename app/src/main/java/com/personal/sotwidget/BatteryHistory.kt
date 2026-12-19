@@ -15,7 +15,9 @@ data class BatteryHistorySample(
     val plugged: Boolean,
     val source: String,
     val currentAvailable: Boolean = false,
-    val activelyCharging: Boolean = false
+    val activelyCharging: Boolean = false,
+    val chargeCounterUah: Int? = null,
+    val reportedSignedCurrentMa: Float? = null
 )
 
 object BatteryHistory {
@@ -25,6 +27,8 @@ object BatteryHistory {
     private const val KEY_LAST_LEVEL = "last_level"
     private const val KEY_LAST_TEMPERATURE = "last_temperature"
     private const val KEY_LAST_PLUGGED = "last_plugged"
+    private const val KEY_LAST_SOURCE = "last_source"
+    private const val KEY_LAST_STATUS = "last_status"
     private const val SAMPLE_INTERVAL_MS = 15L * 60L * 1000L
     private const val RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
     private const val MAX_SAMPLES = 6000
@@ -34,15 +38,18 @@ object BatteryHistory {
 
     @Synchronized
     fun record(context: Context, snapshot: BatterySnapshot, now: Long = System.currentTimeMillis()) {
-        if (snapshot.level !in 0..100) return
+        if (!snapshot.observationAvailable || snapshot.level !in 0..100) return
         val p = prefs(context)
         val lastTime = p.getLong(KEY_LAST_SAMPLE_TIME, 0L)
         val lastLevel = p.getInt(KEY_LAST_LEVEL, -1)
         val lastTemperature = p.getFloat(KEY_LAST_TEMPERATURE, -1f)
         val lastPlugged = p.getBoolean(KEY_LAST_PLUGGED, true)
         val plugged = snapshot.plugged != 0
+        val stateChanged = lastPlugged != plugged ||
+            p.getString(KEY_LAST_SOURCE, snapshot.source) != snapshot.source ||
+            p.getInt(KEY_LAST_STATUS, snapshot.status) != snapshot.status
         val meaningfulChange = lastTime == 0L ||
-            lastPlugged != plugged ||
+            stateChanged ||
             abs(lastLevel - snapshot.level) >= 1 ||
             (snapshot.hasTemperature && lastTemperature in -30f..100f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
         // This fast path runs on the live one-second tracker tick. Avoid parsing the
@@ -50,7 +57,7 @@ object BatteryHistory {
         if (lastTime > 0L && now - lastTime < SAMPLE_INTERVAL_MS && !meaningfulChange) return
 
         // Limit high-frequency level/temperature changes; preserve plug transitions.
-        if (lastTime > 0L && now - lastTime in 0L..299_999L && lastPlugged == plugged) return
+        if (lastTime > 0L && now - lastTime in 0L..299_999L && !stateChanged) return
         val stored = parse(p.getString(KEY_SAMPLES, "[]"))
         val sample = BatteryHistorySample(
             timestamp = now,
@@ -62,7 +69,9 @@ object BatteryHistory {
             plugged = plugged,
             source = snapshot.source,
             currentAvailable = snapshot.chargingPowerW != null,
-            activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+            activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING,
+            chargeCounterUah = snapshot.remainingChargeUah,
+            reportedSignedCurrentMa = snapshot.signedCurrentMa
         )
         val cutoff = now - RETENTION_MS
         val retained = (stored.filter { it.timestamp >= cutoff } + sample)
@@ -81,6 +90,8 @@ object BatteryHistory {
                 put("source", item.source)
                 put("currentAvailable", item.currentAvailable)
                 put("activelyCharging", item.activelyCharging)
+                item.chargeCounterUah?.let { put("counterUah", it) }
+                item.reportedSignedCurrentMa?.let { put("signedCurrentMa", it.toDouble()) }
             })
         }
         p.edit()
@@ -89,6 +100,8 @@ object BatteryHistory {
             .putInt(KEY_LAST_LEVEL, snapshot.level)
             .putFloat(KEY_LAST_TEMPERATURE, snapshot.temperatureC)
             .putBoolean(KEY_LAST_PLUGGED, plugged)
+            .putString(KEY_LAST_SOURCE, snapshot.source)
+            .putInt(KEY_LAST_STATUS, snapshot.status)
             .apply()
     }
 
@@ -119,7 +132,9 @@ object BatteryHistory {
                 plugged = item.optBoolean("plugged", false),
                 source = item.optString("source", "Unknown"),
                 currentAvailable = item.optBoolean("currentAvailable", false),
-                activelyCharging = item.optBoolean("activelyCharging", false)
+                activelyCharging = item.optBoolean("activelyCharging", false),
+                chargeCounterUah = item.optInt("counterUah", -1).takeIf { it > 0 },
+                reportedSignedCurrentMa = item.optDouble("signedCurrentMa", Double.NaN).toFloat().takeIf { it.isFinite() }
             )
         }
     }

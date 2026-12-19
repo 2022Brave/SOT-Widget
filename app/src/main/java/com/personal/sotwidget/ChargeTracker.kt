@@ -11,13 +11,20 @@ data class ChargeSession(
     val startLevel: Int,
     val endLevel: Int,
     val peakWatts: Float,
-    val charger: String
-)
+    val charger: String,
+    val startCounterUah: Int? = null,
+    val endCounterUah: Int? = null
+) {
+    val chargeGainMah: Double? get() = ObservedChargeProgress.counterGainMah(startCounterUah, endCounterUah)
+    val observedRate: Double? get() = ObservedChargeProgress.rate(startLevel, endLevel, durationMs)
+}
 
 object ChargeTracker {
     private const val PREFS = "sot_widget_charging"
     private const val KEY_SESSION_START = "session_start"
     private const val KEY_START_LEVEL = "session_start_level"
+    private const val KEY_START_COUNTER = "session_start_counter_uah"
+    private const val KEY_SESSION_SOURCE = "session_source"
     private const val KEY_SESSION_PEAK = "session_peak_w"
     private const val KEY_LAST_SESSION_PEAK = "last_session_peak_w"
     private const val KEY_SESSION_CHARGER = "session_charger"
@@ -51,52 +58,66 @@ object ChargeTracker {
     @Synchronized
     fun onPowerDisconnected(context: Context) {
         val snapshot = BatteryMonitor.read(context)
-        finishSession(context, snapshot.level)
+        if (isChargingSessionActive(context)) finishSession(context, snapshot.level, snapshot.remainingChargeUah)
+        else WidgetUpdater.refresh(context)
     }
 
     @Synchronized
     fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        if (!snapshot.observationAvailable) return
         recordCycleSample(context, snapshot)
         val p = prefs(context)
         if (endsSession(snapshot)) {
-            if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level)
+            if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level, snapshot.remainingChargeUah)
             return
         }
         // A connected-but-idle/unknown sample may be an OEM charging pause.
         // Keep the session, but do not start one or accrue a power peak without
         // an explicit charging status.
+        if (p.getLong(KEY_SESSION_START, 0L) > 0L) {
+            val previousSource = p.getString(KEY_SESSION_SOURCE, null)
+                ?: p.getString(KEY_SESSION_CHARGER, snapshot.source)?.substringBefore(" · ")
+                ?: snapshot.source
+            val source = ObservedChargeProgress.mergeSource(previousSource, snapshot.source)
+            if (source != previousSource) {
+                p.edit().putString(KEY_SESSION_SOURCE, source)
+                    .putString(KEY_SESSION_CHARGER, source + " · " + powerBand(p.getFloat(KEY_SESSION_PEAK, 0f))).apply()
+            }
+        }
         if (!isActivelyCharging(snapshot)) return
         if (p.getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
         val watts = snapshot.chargingPowerW ?: return
         val currentPeak = p.getFloat(KEY_SESSION_PEAK, 0f)
         if (watts > currentPeak) {
-            val fingerprint = chargerFingerprint(snapshot, watts)
+            val fingerprint = (p.getString(KEY_SESSION_SOURCE, snapshot.source) ?: snapshot.source) + " · " + powerBand(watts)
             p.edit().putFloat(KEY_SESSION_PEAK, watts).putString(KEY_SESSION_CHARGER, fingerprint).apply()
         }
         if (watts > p.getFloat(KEY_PEAK_EVER, 0f)) {
             p.edit().putFloat(KEY_PEAK_EVER, watts)
-                .putString(KEY_PEAK_CHARGER, p.getString(KEY_SESSION_CHARGER, "Unknown charger"))
+                .putString(KEY_PEAK_CHARGER, chargerFingerprint(snapshot, watts))
                 .apply()
         }
     }
 
     internal fun isActivelyCharging(snapshot: BatterySnapshot): Boolean =
-        snapshot.plugged != 0 && snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+        snapshot.observationAvailable && snapshot.plugged != 0 && snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
 
     internal fun endsSession(snapshot: BatterySnapshot): Boolean =
-        snapshot.plugged == 0 || snapshot.status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        snapshot.observationAvailable && (snapshot.plugged == 0 || snapshot.status == android.os.BatteryManager.BATTERY_STATUS_FULL)
 
     private fun beginSession(context: Context, snapshot: BatterySnapshot) {
         val p = prefs(context)
         p.edit()
             .putLong(KEY_SESSION_START, System.currentTimeMillis())
             .putInt(KEY_START_LEVEL, snapshot.level)
+            .putInt(KEY_START_COUNTER, snapshot.remainingChargeUah ?: -1)
+            .putString(KEY_SESSION_SOURCE, snapshot.source)
             .putFloat(KEY_SESSION_PEAK, snapshot.chargingPowerW ?: 0f)
             .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot, snapshot.chargingPowerW ?: 0f))
             .apply()
     }
 
-    private fun finishSession(context: Context, endLevel: Int) {
+    private fun finishSession(context: Context, endLevel: Int, endCounterUah: Int?) {
         val p = prefs(context)
         val start = p.getLong(KEY_SESSION_START, 0L)
         if (start == 0L) return
@@ -109,6 +130,8 @@ object ChargeTracker {
             put("duration", (ended - start).coerceAtLeast(0L))
             put("startLevel", p.getInt(KEY_START_LEVEL, -1))
             put("endLevel", endLevel)
+            p.getInt(KEY_START_COUNTER, -1).takeIf { it > 0 }?.let { put("startCounterUah", it) }
+            endCounterUah?.let { put("endCounterUah", it) }
             put("peakW", peak.toDouble())
             put("charger", charger)
         }
@@ -131,6 +154,8 @@ object ChargeTracker {
             .putFloat(KEY_LAST_SESSION_PEAK, peak)
             .remove(KEY_SESSION_START)
             .remove(KEY_START_LEVEL)
+            .remove(KEY_START_COUNTER)
+            .remove(KEY_SESSION_SOURCE)
             .remove(KEY_SESSION_PEAK)
             .remove(KEY_SESSION_CHARGER)
             .apply()
@@ -161,7 +186,7 @@ object ChargeTracker {
      */
     @Synchronized
     fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
-        if (snapshot.level !in 0..100) return
+        if (!snapshot.observationAvailable || snapshot.level !in 0..100) return
         // Sampled from existing battery/charging events and the 15-minute worker.
         // BatteryHistory internally rate-limits writes and retains up to thirty days.
         BatteryHistory.record(context, snapshot)
@@ -214,6 +239,17 @@ object ChargeTracker {
         val start = p.getInt(KEY_START_LEVEL, -1)
         return if (p.getLong(KEY_SESSION_START, 0L) > 0 && start in 0..100 && level in 0..100) level - start else null
     }
+    fun sessionChargeGainMah(context: Context, snapshot: BatterySnapshot): Double? {
+        val p = prefs(context)
+        if (!snapshot.observationAvailable || p.getLong(KEY_SESSION_START, 0L) <= 0L) return null
+        return ObservedChargeProgress.counterGainMah(p.getInt(KEY_START_COUNTER, -1), snapshot.remainingChargeUah)
+    }
+    fun sessionObservedRate(context: Context, snapshot: BatterySnapshot, now: Long = System.currentTimeMillis()): Double? {
+        val p = prefs(context)
+        val start = p.getLong(KEY_SESSION_START, 0L)
+        if (!snapshot.observationAvailable || start <= 0L || now < start) return null
+        return ObservedChargeProgress.rate(p.getInt(KEY_START_LEVEL, -1), snapshot.level, now - start)
+    }
     fun sessionCount(context: Context): Int = prefs(context).getInt(KEY_SESSION_COUNT, 0)
     fun lastChargeEndedAt(context: Context): Long = WidgetPreferences.lastFullCharge(context)
 
@@ -224,7 +260,8 @@ object ChargeTracker {
             ChargeSession(o.optLong("started"), o.optLong("ended"), o.optLong("duration"),
                 o.optInt("startLevel", -1), o.optInt("endLevel", -1),
                 o.optDouble("peakW", 0.0).toFloat().takeIf { it.isFinite() && it > 0f } ?: 0f,
-                profileLabel(o.optString("charger", "Unknown charger"), o.optDouble("peakW", 0.0).toFloat()))
+                profileLabel(o.optString("charger", "Unknown charger"), o.optDouble("peakW", 0.0).toFloat()),
+                o.optInt("startCounterUah", -1).takeIf { it > 0 }, o.optInt("endCounterUah", -1).takeIf { it > 0 })
         }
     }
 

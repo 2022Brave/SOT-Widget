@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
@@ -26,17 +28,19 @@ object WidgetUpdater {
     }
 
     fun schedule(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        val exists = manager.getAppWidgetIds(ComponentName(context, SotCompactWidgetProvider::class.java)).isNotEmpty() ||
-            manager.getAppWidgetIds(ComponentName(context, SotRingWidgetProvider::class.java)).isNotEmpty() ||
-            manager.getAppWidgetIds(ComponentName(context, SotCardWidgetProvider::class.java)).isNotEmpty() ||
-            TelemetryWidget.hasWidgets(context, manager)
-        if (!exists) {
-            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
-            return
-        }
+        // Battery intelligence is an app feature, not conditional on launcher placement.
+        // WorkManager is best-effort in Doze; never poll or animate widgets continuously.
         val request = PeriodicWorkRequestBuilder<SotUpdateWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    // Sticky battery state can lag the power broadcast. Coalesce a single delayed
+    // reconciliation, subject to Android's normal background scheduling rules.
+    fun reconcilePowerEvent(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SotUpdateWorker>()
+            .setInitialDelay(10, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "sot-widget-power-reconcile", ExistingWorkPolicy.REPLACE, request)
     }
 
     fun cancel(context: Context) = schedule(context)

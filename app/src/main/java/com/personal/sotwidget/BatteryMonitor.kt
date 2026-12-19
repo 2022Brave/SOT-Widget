@@ -16,11 +16,13 @@ data class BatterySnapshot(
     val health: Int,
     val cycleCount: Int,
     val chargeCounterUah: Int,
-    val source: String
+    val source: String,
+    val observationAvailable: Boolean = true
 ) {
     // Preserve Android's documented units; do not guess OEM-specific unit scaling.
     val hasVoltage: Boolean get() = voltageMv in 2000..20000
     val hasCurrent: Boolean get() = currentUa != -1 && currentUa != Int.MIN_VALUE && abs(currentUa.toLong()) <= 30_000_000L
+    val remainingChargeUah: Int? get() = chargeCounterUah.takeIf { it > 0 }
     val hasTemperature: Boolean get() = temperatureC.isFinite() && temperatureC in -30f..100f
     val hasPower: Boolean get() = hasVoltage && hasCurrent
     // Charging power requires positive net battery current, not absolute discharge current.
@@ -60,7 +62,8 @@ object BatteryMonitor {
         }
         return BatterySnapshot(
             if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
-            plugged, status, voltage, current, if (temperature == Int.MIN_VALUE) -273.15f else temperature / 10f, health, cycles, counter, source
+            plugged, status, voltage, current, if (temperature == Int.MIN_VALUE) -273.15f else temperature / 10f, health, cycles, counter, source,
+            intent?.hasExtra(BatteryManager.EXTRA_PLUGGED) == true && intent?.hasExtra(BatteryManager.EXTRA_STATUS) == true
         )
     }
 
@@ -83,6 +86,7 @@ object BatteryMonitor {
             line("Raw CURRENT_NOW",rawProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),"µA (documented)"),
             line("Raw CURRENT_AVERAGE",rawProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE),"µA (documented)"),
             line("Raw CHARGE_COUNTER",rawProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),"µAh (documented)"),
+            "Raw ENERGY_COUNTER: " + (runCatching { manager.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER) }.getOrNull()?.toString() ?: "not returned") + " nWh (remaining energy, not charger wattage)",
             line("Raw temperature",rawExtra(BatteryManager.EXTRA_TEMPERATURE),"0.1 °C"),
             "Int.MIN_VALUE can indicate an unsupported property. No alternate unit scaling is assumed."
         ).joinToString("\n")
