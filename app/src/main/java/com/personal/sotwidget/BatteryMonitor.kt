@@ -23,6 +23,11 @@ data class BatterySnapshot(
     val hasCurrent: Boolean get() = currentUa != -1 && currentUa != Int.MIN_VALUE && abs(currentUa.toLong()) <= 30_000_000L
     val hasTemperature: Boolean get() = temperatureC.isFinite() && temperatureC in -30f..100f
     val hasPower: Boolean get() = hasVoltage && hasCurrent
+    // Charging power requires positive net battery current, not absolute discharge current.
+    // Zero or negative samples can be valid electrical readings but are not charging peaks.
+    val chargingPowerW: Float? get() = if (plugged != 0 &&
+        status == BatteryManager.BATTERY_STATUS_CHARGING && hasPower && currentUa > 0) powerW else null
+    val signedCurrentMa: Float? get() = if (hasCurrent) currentUa / 1000f else null
     val currentMa: Float get() = if (!hasCurrent) 0f else abs(currentUa.toLong()).toFloat() / 1000f
     val voltageV: Float get() = if (hasVoltage) voltageMv / 1000f else 0f
     val powerW: Float get() = if (!hasPower) 0f

@@ -58,10 +58,10 @@ object BatteryHistory {
             temperatureC = if (snapshot.hasTemperature) snapshot.temperatureC else -273.15f,
             voltageV = snapshot.voltageV,
             currentMa = snapshot.currentMa,
-            powerW = snapshot.powerW,
+            powerW = snapshot.chargingPowerW ?: 0f,
             plugged = plugged,
             source = snapshot.source,
-            currentAvailable = snapshot.hasPower,
+            currentAvailable = snapshot.chargingPowerW != null,
             activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
         )
         val cutoff = now - RETENTION_MS

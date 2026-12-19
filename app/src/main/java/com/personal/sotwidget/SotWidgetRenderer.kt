@@ -32,7 +32,8 @@ object SotWidgetRenderer {
             val colors = SotTheme.colors(theme)
             val mode = WidgetPreferences.trackingMode(context, id)
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
-            val sot = if (hasAccess && !missingCharge) data.sot(mode) else 0L
+            val connectedCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && battery.plugged != 0
+            val sot = if (hasAccess && !missingCharge && !connectedCharge) data.sot(mode) else 0L
             val options = manager.getAppWidgetOptions(id)
             val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
@@ -63,18 +64,18 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.period_label, accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
-            if (!hasAccess) {
+            if (!hasAccess || connectedCharge) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
-                views.setTextViewText(R.id.time_placeholder, if (!hasAccess) "Access needed" else "—")
+                views.setTextViewText(R.id.time_placeholder, if (connectedCharge) "Connected" else "Access needed")
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (missingCharge) today else sot, "%s", interactive)
             }
-            views.setTextViewText(R.id.period_label, WidgetSizing.periodLabel(mode, hasAccess && missingCharge, widthDp < 220))
-            views.setContentDescription(R.id.period_label, if (hasAccess && missingCharge) "Today's screen time, charge history unavailable. Tap to change period." else SotCalculator.modeLabel(mode) + ". Tap to change period.")
+            views.setTextViewText(R.id.period_label, if (connectedCharge) "CURRENT CHARGE" else WidgetSizing.periodLabel(mode, hasAccess && missingCharge, widthDp < 220))
+            views.setContentDescription(R.id.period_label, if (connectedCharge) "Power connected. Since-charge screen time resumes after charge ends. Tap to change period." else if (hasAccess && missingCharge) "Today's screen time, charge history unavailable. Tap to change period." else SotCalculator.modeLabel(mode) + ". Tap to change period.")
             // The period label is the compact, always-visible control on every widget size.
             // Tapping it cycles only this widget through its three tracking periods.
             val cycleProvider = when (kind) {

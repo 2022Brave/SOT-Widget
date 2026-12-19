@@ -425,7 +425,7 @@ class MainActivity : Activity() {
             row.addView(right, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
             host.addView(row, params(0, 10))
         }
-        pair(tile("LAST CHARGE", "sot_charge", R.drawable.ic_nav_charge, "Since charging stopped", 2, 18),
+        pair(tile("LAST CHARGE", "sot_charge", R.drawable.ic_nav_charge, "Screen time after charge ends", 2, 18),
             tile("RESTART", "sot_boot", R.drawable.ic_nav_overview, "Since device boot", -1, 18))
         pair(tile("BATTERY", "overview_level", R.drawable.ic_nav_battery, "Open battery insights", 3, 28),
             tile("POWER", "overview_power", R.drawable.ic_nav_charge, "Battery-side power", 2, 20))
@@ -787,7 +787,10 @@ class MainActivity : Activity() {
             setReading(ChargingReading.from(s))
             setForeground(screenResumed)
         }
-        live.addView(visual, LinearLayout.LayoutParams(-1, dp(244)))
+        live.addView(visual, LinearLayout.LayoutParams(-1, dp(208)))
+        metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
+        metric(live, "—", "Observed battery-level change this session", 18, primary(), "charge_gain")
+        metric(live, "—", "Time in current session", 18, primary(), "charge_duration")
         val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refreshStyleChoices() {
             styles.removeAllViews()
@@ -804,20 +807,18 @@ class MainActivity : Activity() {
         live.addView(styles)
         live.addView(action("Open full-screen charging") { openChargingDisplay() }, params(8, 5))
         live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
-        metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
         metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
-        metric(live, "—", "Reported battery current", 18, primary(), "charge_current")
-        if(!s.hasPower) live.addView(text("Voltage or current is not available in Android's documented units. Charging progress can still be tracked.",11,muted(),false),params(4,4))
+        metric(live, "—", "Reported net battery current", 18, primary(), "charge_current")
+        live.addView(text("—",12,muted(),false).apply { tag="charge_sensor_note" },params(4,4))
         live.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(6,4))
         metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
-        metric(live, "—", "Time in current session", 18, primary(), "charge_duration")
         host.addView(live, params(0, 12))
         val records = card()
         records.addView(text("PERSONAL RECORDS", 10, muted(), true))
         metric(records, "—", "Highest charging speed ever", 25, accent(), "peak_ever")
         metric(records, "—", "Peak speed this session", 20, primary(), "peak_session")
-        metric(records, ChargeTracker.sessionCount(this).toString(), "Completed charge sessions", 18, primary(), null)
-        metric(records, ChargeTracker.peakCharger(this), "Charger associated with all-time peak", 13, primary(), null)
+        metric(records, ChargeTracker.sessionCount(this).toString(), "Completed charge sessions", 18, primary(), "charge_count")
+        metric(records, ChargeTracker.peakCharger(this), "Charger associated with all-time peak", 13, primary(), "peak_charger")
         records.addView(text("Power is estimated at the battery from battery current × battery voltage, not measured at the charger plug. Peak values are sampled while the app or scheduled worker is active; brief peaks can be missed.", 11, muted(), false).apply { setPadding(0, dp(8), 0, 0) })
         host.addView(records, params(0, 12))
         val profiles = card()
@@ -906,13 +907,14 @@ class MainActivity : Activity() {
         val power = card()
         power.addView(text("RECORDED CHARGING POWER", 10, muted(), true))
         val samples = BatteryHistory.samplesBetween(this, chargeRange.start(), chargeRange.end())
-            .filter { it.activelyCharging && it.currentAvailable && (chargeSource == "All" || it.source == chargeSource) }
+            .filter { it.activelyCharging && it.currentAvailable && it.powerW.isFinite() && it.powerW > 0f && (chargeSource == "All" || it.source == chargeSource) }
         val powerPoints = RangeAnalytics.buckets(chargeRange).map { bucket ->
             val values = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
             val peak = values.maxOfOrNull { it.powerW }
             TrendPoint(bucket.label, peak, peak?.let { String.format(Locale.US, "%.1f W", it) } ?: "No samples", "Highest sampled charging power in interval")
         }
-        if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent()), params(10, 0))
+        if (samples.isEmpty()) power.addView(text("No valid power samples. Battery level and session duration are still tracked.", 14, primary(), true), params(10, 0))
+        else if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent()), params(10, 0))
         power.addView(text("Uses new sensor-valid samples only; brief peaks and old readings may be missing.", 11, muted(), false), params(8, 0))
         host.addView(power)
     }
@@ -1560,26 +1562,28 @@ class MainActivity : Activity() {
                 val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                 ChargeTracker.sessions(this).forEach { session ->
                     add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Peak battery-side power",
-                        String.format(Locale.US, "%.2f W", session.peakWatts),
+                        if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
                         "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
                             "; start=" + session.startLevel + "%; end=" + session.endLevel + "%")
                 }
                 ChargeTracker.chargerProfiles(this).forEach { profile ->
-                    add("Charger profile", "", profile.first, String.format(Locale.US, "%.2f W", profile.second.second),
+                    add("Charger profile", "", profile.first, if (profile.second.second > 0f) String.format(Locale.US, "%.2f W", profile.second.second) else "Unavailable",
                         "Sessions=" + profile.second.first)
                 }
                 add("Battery", exportedAt, "Level", if (snapshot.level >= 0) snapshot.level.toString() + "%" else "Unavailable")
                 add("Battery", exportedAt, "Health state", BatteryMonitor.healthLabel(snapshot.health))
                 add("Battery", exportedAt, "Temperature", String.format(Locale.US, "%.1f °C", snapshot.temperatureC))
-                add("Battery", exportedAt, "Voltage", String.format(Locale.US, "%.3f V", snapshot.voltageV))
-                add("Battery", exportedAt, "Current", if (snapshot.currentUa == -1) "Unavailable" else String.format(Locale.US, "%.0f mA", snapshot.currentMa))
+                add("Battery", exportedAt, "Voltage", if (snapshot.hasVoltage) String.format(Locale.US, "%.3f V", snapshot.voltageV) else "Unavailable")
+                add("Battery", exportedAt, "Current", reportedCurrent(snapshot))
                 add("Battery", exportedAt, "Hardware cycle count", if (snapshot.cycleCount >= 0) snapshot.cycleCount.toString() else "Not exposed")
                 add("Battery", exportedAt, "Estimated equivalent cycles", String.format(Locale.US, "%.2f", ChargeTracker.estimatedEquivalentCycles(this)))
                 BatteryHistory.samples(this).forEach { sample ->
                     add("Battery history", dateFormat.format(java.util.Date(sample.timestamp)), "Battery level",
                         sample.level.toString() + "%",
-                        String.format(Locale.US, "Temperature=%.1f°C; Voltage=%.3fV; Current=%.0fmA; Power=%.2fW; Source=%s",
-                            sample.temperatureC, sample.voltageV, sample.currentMa, sample.powerW, sample.source))
+                        String.format(Locale.US, "Temperature=%.1f°C; Voltage=%s; CurrentMagnitude=%.0fmA; ChargingPower=%s; Source=%s",
+                            sample.temperatureC, if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
+                            sample.currentMa, if (sample.activelyCharging && sample.currentAvailable && sample.powerW > 0f)
+                                String.format(Locale.US, "%.2fW", sample.powerW) else "Unavailable", sample.source))
                 }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                     writer.appendLine("Section,Date,Metric,Value,Details")
@@ -1630,7 +1634,7 @@ class MainActivity : Activity() {
                 if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Temperature unavailable"
             if(view.text.toString()!=next) view.text=next
         }
-        status.text = (if (b.plugged != 0) "● " + b.source + " connected" else "○ On battery") +
+        status.text = (if (b.plugged != 0) "● " + chargingReading.stateText else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
         val now = System.currentTimeMillis()
@@ -1655,17 +1659,18 @@ class MainActivity : Activity() {
         val liveDelta = if (allowed && (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
             (now - sotReconciledAt).coerceAtLeast(0L) else 0L
         put("sot_today", if (allowed) duration(cachedTodaySot + liveDelta) else "Access needed")
-        put("sot_charge", if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
+        put("sot_charge", if (b.plugged != 0) "Connected" else if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
             duration(cachedChargeSot + liveDelta) else "No charge data")
         put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
         host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.let { capsule ->
             val chargeKnown = ChargeTracker.lastChargeEndedAt(this) > 0L
             val label = when (glassPeriod) {
                 WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
-                WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
+                WidgetPreferences.SINCE_FULL_CHARGE -> if (b.plugged != 0) "CURRENT CHARGE" else "SINCE LAST CHARGE"
                 else -> "TODAY"
             }
             val reading = when {
+                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && b.plugged != 0 -> chargingReading.levelText
                 !allowed -> "Access needed"
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && !chargeKnown -> "No charge data"
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE -> duration(cachedChargeSot + liveDelta)
@@ -1686,7 +1691,17 @@ class MainActivity : Activity() {
         put("overview_level", if (b.level >= 0) b.level.toString() + "%" else "—")
         put("overview_temp", if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Unavailable")
         put("charge_power", chargePower(b)); put("charge_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
-        put("charge_current", if (!b.hasCurrent) "Unavailable" else String.format(Locale.US, "%.0f mA", b.currentMa))
+        put("charge_current", reportedCurrent(b))
+        put("charge_sensor_note", when {
+            b.plugged == 0 -> "Connect power to track a charging session."
+            chargingReading.state == ChargingState.FULL -> "Battery reports fully charged."
+            chargingReading.state != ChargingState.CHARGING -> "Connected; waiting for an explicit charging status."
+            b.chargingPowerW == null -> "Device does not report usable charging power. Raw current may be unreliable; level and session progress remain available."
+            else -> "Estimated battery-side power using positive net current and reported voltage."
+        })
+        put("charge_gain", ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
+        put("charge_count", ChargeTracker.sessionCount(this).toString())
+        put("peak_charger", ChargeTracker.peakCharger(this))
         put("charge_source", b.source)
         val start = ChargeTracker.sessionStart(this)
         put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
@@ -1698,7 +1713,7 @@ class MainActivity : Activity() {
             contentDescription = if (b.level in 0..100) "Battery level ${b.level} percent" else "Battery level unavailable"
         }
         put("battery_voltage_live", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
-        put("battery_current_live", if (b.hasCurrent) String.format(Locale.US, "%.0f mA", b.currentMa) else "Unavailable")
+        put("battery_current_live", reportedCurrent(b))
         put("battery_health", BatteryMonitor.healthLabel(b.health))
         put("battery_temp", if (b.hasTemperature) String.format(Locale.US, "%.1f °C", b.temperatureC) else "Unavailable")
         put("battery_cycles", if (b.cycleCount >= 0) b.cycleCount.toString() else "Not exposed")
@@ -1833,7 +1848,7 @@ class MainActivity : Activity() {
     private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
         text = value; textSize = size.toFloat(); includeFontPadding = false
         setTextColor(if (color == Color.WHITE && isLight()) Color.rgb(15, 23, 42) else if (color == accent() && isLight()) readableAccent() else color)
-        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+        typeface = android.graphics.Typeface.create("sans-serif", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
     private fun action(title: String, click: () -> Unit) = text(title, 13, Color.BLACK, true).apply {
         gravity = Gravity.CENTER; setPadding(dp(12), dp(13), dp(12), dp(13))
@@ -1871,7 +1886,8 @@ class MainActivity : Activity() {
     private fun accent() = SotTheme.accent(WidgetPreferences.accent(this))
     private fun showBatterySensorReport() {
         val report=runCatching { BatteryMonitor.sensorReport(this) }.getOrElse { "Unable to read battery sensor diagnostics." }
-        val dialog=android.app.AlertDialog.Builder(this)
+        val theme = if (isLight()) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert
+        val dialog=android.app.AlertDialog.Builder(this, theme)
             .setTitle("Battery sensor report")
             .setMessage(report)
             .setNegativeButton("Close",null)
@@ -1881,8 +1897,18 @@ class MainActivity : Activity() {
             }.create()
         dialog.show()
         if(isGlass()) GlassDialogs.apply(this,dialog)
+        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setTextColor(primary())
+        }
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(readableAccent())
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(readableAccent())
     }
-    private fun chargePower(b: BatterySnapshot) = if (b.plugged == 0) "Not charging" else if (b.status != android.os.BatteryManager.BATTERY_STATUS_CHARGING) "Not charging" else if (!b.hasPower) "Unavailable" else String.format(Locale.US, "%.1f W", b.powerW)
+    private fun reportedCurrent(b: BatterySnapshot): String = b.signedCurrentMa?.let {
+        String.format(Locale.US, "%.1f mA", it) +
+            if (b.plugged != 0 && b.chargingPowerW == null) " (unverified)" else ""
+    } ?: "Unavailable"
+    private fun chargePower(b: BatterySnapshot) = ChargingReading.from(b).powerText
     private fun duration(ms: Long): String {
         val s = (ms / 1000L).coerceAtLeast(0L)
         return String.format(Locale.US, "%02d:%02d:%02d", s / 3600L, (s / 60L) % 60L, s % 60L)
