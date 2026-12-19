@@ -123,12 +123,18 @@ object WidgetPreferences {
     fun setShowChargingArtwork(context: Context, widgetId: Int, show: Boolean) {
         prefs(context).edit().putBoolean(chargeArtKey(widgetId), show).apply()
     }
+    private fun telemetryPeriodKey(id: Int) = "widget_telemetry_period_$id"
+    fun telemetryPeriod(context: Context, id: Int, default: Int = 1): Int =
+        WidgetHistoryPeriod.normalize(prefs(context).getInt(telemetryPeriodKey(id),default),default)
+    fun setTelemetryPeriod(context: Context, id: Int, days: Int) {
+        prefs(context).edit().putInt(telemetryPeriodKey(id),WidgetHistoryPeriod.normalize(days)).apply()
+    }
     fun clearWidget(context: Context, widgetId: Int) {
         prefs(context).edit()
             .remove(widgetModeKey(widgetId)).remove(widgetOpacityKey(widgetId))
             .remove(widgetThemeKey(widgetId)).remove(widgetAccentKey(widgetId))
             .remove(widgetCornerKey(widgetId)).remove(widgetShowBatteryKey(widgetId))
-            .remove(widgetShowRingKey(widgetId)).remove(chargeStyleKey(widgetId)).remove(chargeArtKey(widgetId)).remove(glassFinishKey(widgetId)).remove(dashboardFocusKey(widgetId)).remove(typographyKey(widgetId)).apply()
+            .remove(widgetShowRingKey(widgetId)).remove(chargeStyleKey(widgetId)).remove(chargeArtKey(widgetId)).remove(glassFinishKey(widgetId)).remove(dashboardFocusKey(widgetId)).remove(typographyKey(widgetId)).remove(telemetryPeriodKey(widgetId)).apply()
     }
     fun theme(context: Context) = prefs(context).getInt(KEY_THEME, AMOLED).coerceIn(AMOLED, LUMINOUS)
     fun setTheme(context: Context, value: Int) { prefs(context).edit().putInt(KEY_THEME, value.coerceIn(AMOLED, LUMINOUS)).apply() }

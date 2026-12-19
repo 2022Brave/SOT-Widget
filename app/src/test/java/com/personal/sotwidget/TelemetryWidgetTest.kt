@@ -58,15 +58,29 @@ class TelemetryWidgetTest {
         for (large in listOf(false, true)) {
             for (reading in cases) {
                 val v = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large, reading, emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
-                assertEquals("—", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
+                // The primary number is the factual battery percentage, never a power placeholder.
+                assertEquals("64%", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
                 assertEquals("Charging · AC", v.findViewById<TextView>(R.id.telemetry_status).text.toString())
-                assertEquals("64% · Power not reported", v.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
+                assertEquals("Power not reported", v.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
             }
             val valid = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large,
                 snapshot.copy(voltageMv = 4000, currentUa = 2000000), emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
             assertEquals("8.0 W", valid.findViewById<TextView>(R.id.telemetry_value).text.toString())
             assertEquals("64% · Battery-side power", valid.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
         }
+    }
+    @Test fun historyFiltersArePerWidgetAndRenderSelectedPeriod() {
+        val app=RuntimeEnvironment.getApplication()
+        WidgetPreferences.setTelemetryPeriod(app,701,7)
+        assertEquals(7,WidgetPreferences.telemetryPeriod(app,701))
+        assertEquals(1,WidgetPreferences.telemetryPeriod(app,702))
+        val b=BatterySnapshot(64,0,0,3800,-1,32f,2,-1,-1,"On battery")
+        val v=TelemetryWidget.render(app,701,TelemetryWidget.Kind.BATTERY,true,b,emptyList(),emptyList()).apply(app,AppWidgetHostView(app))
+        assertEquals("BATTERY · 7D ▾",v.findViewById<TextView>(R.id.telemetry_history_title).text.toString())
+        assertFalse(TelemetryWidget.expanded(240,240,1.4f))
+        assertEquals(DashboardWidget.Tier.SMALL,DashboardWidget.tier(250,290,1.5f))
+        WidgetPreferences.clearWidget(app,701)
+        assertEquals(1,WidgetPreferences.telemetryPeriod(app,701))
     }
     @Test fun batteryLevelAndExpandedLayoutUseRecordedValues() {
         val app = RuntimeEnvironment.getApplication()

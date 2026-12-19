@@ -43,7 +43,7 @@ object SotWidgetRenderer {
             val heightDp = if (minHeight > 0) minHeight else maxHeight
             fun createViews(widthDp: Int, heightDp: Int): RemoteViews {
             if (kind == Kind.CARD) {
-                val tier = DashboardWidget.tier(widthDp, heightDp)
+                val tier = DashboardWidget.tier(widthDp, heightDp, fontScale)
                 return DashboardWidget.render(context, id, tier, theme, accent, corner, mode,
                     hasAccess, missingCharge, sot, today, interactive, battery,
                     if (tier == DashboardWidget.Tier.EXPANDED) data.week else emptyList(),
@@ -51,8 +51,8 @@ object SotWidgetRenderer {
             }
             val compact = WidgetSizing.compact(widthDp, heightDp, fontScale,
                 WidgetPreferences.showRing(context, id), WidgetPreferences.showBattery(context, id))
-            val ringWide = kind == Kind.RING && widthDp >= 220 && heightDp in 102..155
-            val ringExpanded = kind == Kind.RING && widthDp >= 180 && heightDp >= 185
+            val ringWide = kind == Kind.RING && widthDp >= 220*fontScale.coerceAtLeast(1f) && heightDp in 102..155
+            val ringExpanded = kind == Kind.RING && widthDp >= 180*fontScale.coerceAtLeast(1f) && heightDp >= 185*fontScale.coerceAtLeast(1f)
             val selectedLayout = if (ringWide) R.layout.widget_sot_ring_wide else layout
             val views = RemoteViews(context.packageName, WidgetTypography.layout(selectedLayout,WidgetPreferences.typography(context,id)))
             // Use only documented RemoteViews ImageView operations here. Reflective

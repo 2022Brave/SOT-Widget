@@ -29,21 +29,29 @@ object TelemetryWidget {
         }
     }
 
-    internal fun expanded(width: Int, height: Int) = width >= 225 && height >= 220
+    internal const val ACTION_CYCLE_HISTORY = "com.personal.sotwidget.ACTION_CYCLE_TELEMETRY_HISTORY"
+    internal fun expanded(width: Int, height: Int, fontScale: Float = 1f): Boolean {
+        val scale=fontScale.coerceAtLeast(1f)
+        return width >= 225*scale && height >= 220*scale
+    }
     fun update(context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind,
                data: WidgetRefreshData = WidgetRefreshData(context)) {
         if (ids.isEmpty()) return
         val battery = data.battery
-        val history by lazy { BatteryHistory.samples(context, 1).filter { it.level in 0..100 } }
-        val sessions by lazy { ChargeTracker.sessions(context).sortedByDescending { it.endedAt }.take(3) }
+        val history = mutableMapOf<Int,List<BatteryHistorySample>>()
+        val allHistory by lazy { BatteryHistory.samples(context,30).filter { it.level in 0..100 } }
+        val sessions by lazy { ChargeTracker.sessions(context).sortedByDescending { it.endedAt } }
+        val now=System.currentTimeMillis()
+        val fontScale=context.resources.configuration.fontScale
         ids.forEach { id ->
             try {
                 val options = manager.getAppWidgetOptions(id)
                 fun views(width: Int, height: Int): RemoteViews {
-                    val large = expanded(width, height)
+                    val large = expanded(width, height,fontScale)
+                    val period=WidgetPreferences.telemetryPeriod(context,id,if(kind==Kind.CHARGING) 30 else 1)
                     return render(context, id, kind, large, battery,
-                        if (large && kind == Kind.BATTERY) history else emptyList(),
-                        if (large && kind == Kind.CHARGING) sessions else emptyList(), width, height, data)
+                        if (large && kind == Kind.BATTERY) history.getOrPut(period) { allHistory.filter { WidgetHistoryPeriod.inWindow(it.timestamp,now,period) } } else emptyList(),
+                        if (large && kind == Kind.CHARGING) sessions.filter { WidgetHistoryPeriod.inWindow(it.endedAt,now,period) }.take(3) else emptyList(), width, height, data)
                 }
                 @Suppress("DEPRECATION")
                 val sizes = options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -83,7 +91,7 @@ object TelemetryWidget {
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
-            if (!isCharging) level else reading.watts?.let { number(it, "%.1f W") } ?: "—"
+            if (!isCharging) level else reading.watts?.let { number(it, "%.1f W") } ?: level
         } else level)
         views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
             WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),
@@ -99,7 +107,7 @@ object TelemetryWidget {
                 reading.state == ChargingState.FULL -> "Charging complete"
                 reading.state == ChargingState.CONNECTED -> "Connected · not charging"
                 !isCharging -> "Connect power to track charging"
-                !powerAvailable -> "$level · Power not reported"
+                !powerAvailable -> "Power not reported"
                 else -> "$level · Battery-side power"
             }
         } else
@@ -107,11 +115,22 @@ object TelemetryWidget {
         views.setImageViewBitmap(R.id.telemetry_gauge, gauge(battery.level, accent, colors.border))
         views.setContentDescription(R.id.telemetry_gauge, if (battery.level in 0..100) "Battery level ${battery.level} percent" else "Battery level unavailable")
         if (large) {
-            text(R.id.telemetry_details, if (charging)
-                "Session peak  " + if (ChargeTracker.isChargingSessionActive(context) && ChargeTracker.currentSessionPeak(context) > 0f)
-                    number(ChargeTracker.currentSessionPeak(context), "%.1f W") else "—"
-                else "Voltage  " + if (battery.hasVoltage) number(battery.voltageV, "%.2f V") else "Not reported", colors.secondary)
-            text(R.id.telemetry_history_title, if (charging) "RECENT CHARGES" else "BATTERY · LAST 24 HOURS", colors.secondary)
+            val period=WidgetPreferences.telemetryPeriod(context,id,if(charging) 30 else 1)
+            val peak=ChargeTracker.currentSessionPeak(context).takeIf { ChargeTracker.isChargingSessionActive(context) && it>0f }
+            val gain=ChargeTracker.sessionGain(context,battery.level)
+            text(R.id.telemetry_details, if (charging) when {
+                peak!=null -> "Session peak  "+number(peak,"%.1f W")
+                gain!=null -> "Session gain  "+String.format(Locale.US,"%+d pp",gain)
+                else -> "No active session"
+            } else "Voltage  " + if (battery.hasVoltage) number(battery.voltageV, "%.2f V") else "Not reported", colors.secondary)
+            text(R.id.telemetry_history_title, (if(charging) "CHARGES · " else "BATTERY · ") + WidgetHistoryPeriod.label(period)+" ▾", accent)
+            val periodIntent=Intent(context,if(charging) ChargingInsightsWidgetProvider::class.java else BatteryInsightsWidgetProvider::class.java)
+                .setAction(ACTION_CYCLE_HISTORY).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
+            periodIntent.data=android.net.Uri.parse("sotwidget://telemetry/$id/history")
+            views.setOnClickPendingIntent(R.id.telemetry_history_title,PendingIntent.getBroadcast(context,id,periodIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            views.setContentDescription(R.id.telemetry_history_title, "Recorded history, "+WidgetHistoryPeriod.label(period)+". Tap to cycle 24 hours, 7 days, and 30 days.")
+
             val samples = history.filter { it.level in 0..100 }
             val connected = samples.zipWithNext().any { (a, b) -> b.timestamp - a.timestamp in 1L..3_600_000L }
             // At spacious sizes only, render one static style image. No launcher animation loop.
@@ -126,15 +145,15 @@ object TelemetryWidget {
                 views.setImageViewBitmap(R.id.telemetry_chart, art)
                 views.setContentDescription(R.id.telemetry_chart, chargingStyle.label + " · Open charging visualization")
             } else if (!charging && connected) {
-                views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border))
-                views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last 24 hours")
+                views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border, period))
+                views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last "+WidgetHistoryPeriod.label(period))
             }
             val details = if (charging) {
                 if (sessions.isEmpty()) "No completed sessions recorded" else sessions.joinToString("\n") {
                     val start = if (it.startLevel in 0..100) "${it.startLevel}%" else "—"
                     val end = if (it.endLevel in 0..100) "${it.endLevel}%" else "—"
                     "$start → $end  ·  " + SotCalculator.formattedTime(it.durationMs) +
-                        if (it.peakWatts > 0f) "  ·  " + number(it.peakWatts, "%.1f W") else ""
+                        (if (it.peakWatts > 0f) "  ·  " + number(it.peakWatts, "%.1f W") else "")
                 }
             } else if (!connected) "Not enough recorded samples" else
                 "Recorded range  ${samples.minOf { it.level }}–${samples.maxOf { it.level }}%"
@@ -179,18 +198,19 @@ object TelemetryWidget {
         return b
     }
 
-    private fun trend(samples: List<BatteryHistorySample>, accent: Int, track: Int): Bitmap {
+    private fun trend(samples: List<BatteryHistorySample>, accent: Int, track: Int, days: Int): Bitmap {
         val b = Bitmap.createBitmap(420, 100, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track; strokeWidth = 1f }
         for (y in listOf(4f, 50f, 96f)) c.drawLine(3f, y, 417f, y, p)
         val end = System.currentTimeMillis()
-        val start = end - 86_400_000L
+        val duration=WidgetHistoryPeriod.durationMs(days)
+        val start = end - duration
         p.color = accent; p.strokeWidth = 3f; p.strokeCap = Paint.Cap.ROUND
         samples.zipWithNext().forEach { (a, z) ->
             // Avoid pretending to know what occurred across long sampling gaps.
-            if (z.timestamp - a.timestamp <= 60L * 60L * 1000L) {
-                fun x(t: Long) = 3f + ((t - start).toDouble() / 86_400_000).coerceIn(0.0, 1.0).toFloat() * 414f
+            if (z.timestamp - a.timestamp in 1L..60L * 60L * 1000L) {
+                fun x(t: Long) = 3f + ((t - start).toDouble() / duration).coerceIn(0.0, 1.0).toFloat() * 414f
                 fun y(level: Int) = 96f - level * .92f
                 c.drawLine(x(a.timestamp), y(a.level), x(z.timestamp), y(z.level), p)
             }
@@ -219,10 +239,14 @@ abstract class BaseTelemetryWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.component != null && intent.component != ComponentName(context, javaClass)) return
         super.onReceive(context, intent)
-        if (intent.action == BaseSotWidgetProvider.ACTION_REFRESH) {
+        if (intent.action == BaseSotWidgetProvider.ACTION_REFRESH || intent.action == TelemetryWidget.ACTION_CYCLE_HISTORY) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             val manager = AppWidgetManager.getInstance(context)
             if (manager.getAppWidgetInfo(id)?.provider == ComponentName(context, javaClass)) {
+                if(intent.action==TelemetryWidget.ACTION_CYCLE_HISTORY) {
+                    val period=WidgetPreferences.telemetryPeriod(context,id,if(kind==TelemetryWidget.Kind.CHARGING) 30 else 1)
+                    WidgetPreferences.setTelemetryPeriod(context,id,WidgetHistoryPeriod.next(period))
+                }
                 TelemetryWidget.update(context, manager, intArrayOf(id), kind)
             }
         }

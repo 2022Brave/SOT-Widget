@@ -530,11 +530,11 @@ class MainActivity : Activity() {
         val today = java.time.LocalDate.now()
         val zone = java.time.ZoneId.systemDefault()
         fun at(date: java.time.LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        val start = android.app.DatePickerDialog(this, { _, y, m, d ->
+        val start = android.app.DatePickerDialog(this, dialogTheme(), { _, y, m, d ->
             val first = java.time.LocalDate.of(y, m + 1, d)
             val maximum = minOf(today, first.plusDays(29))
             val last = range.last.coerceIn(first, maximum)
-            android.app.DatePickerDialog(this, { _, ey, em, ed ->
+            android.app.DatePickerDialog(this, dialogTheme(), { _, ey, em, ed ->
                 val end = java.time.LocalDate.of(ey, em + 1, ed)
                 if (!end.isBefore(first) && !end.isAfter(maximum)) change(AnalyticsRange(first, end))
             }, last.year, last.monthValue - 1, last.dayOfMonth).apply {
@@ -542,13 +542,13 @@ class MainActivity : Activity() {
                 datePicker.maxDate = at(maximum)
                 datePicker.minDate = at(first)
                 show()
-                if (isGlass()) GlassDialogs.apply(this@MainActivity, this)
+                styleAlert(this)
             }
         }, range.first.year, range.first.monthValue - 1, range.first.dayOfMonth)
         start.setTitle("Start date")
         start.datePicker.maxDate = at(today)
         start.show()
-        if (isGlass()) GlassDialogs.apply(this, start)
+        styleAlert(start)
     }
 
     private fun appsPage() {
@@ -793,10 +793,8 @@ class MainActivity : Activity() {
         }
         live.addView(visual, LinearLayout.LayoutParams(-1, dp(208)))
         metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
-        metric(live, "—", "Observed battery-level change this session", 18, primary(), "charge_gain")
-        metric(live, "—", "Time in current session (includes pauses)", 18, primary(), "charge_duration")
-        metric(live, "—", "Observed remaining-charge change", 18, primary(), "charge_counter_gain")
-        metric(live, "—", "Observed session rate · not instantaneous", 18, primary(), "charge_rate")
+        metricPair(live, "Level change", "charge_gain", "Session time · includes pauses", "charge_duration")
+        metricPair(live, "Remaining charge change", "charge_counter_gain", "Observed rate · ≥5 min / 2 pp", "charge_rate")
         val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refreshStyleChoices() {
             styles.removeAllViews()
@@ -813,8 +811,7 @@ class MainActivity : Activity() {
         live.addView(styles)
         live.addView(action("Open full-screen charging") { openChargingDisplay() }, params(8, 5))
         live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
-        metric(live, "—", "Battery voltage", 21, primary(), "charge_voltage")
-        metric(live, "—", "Reported net battery current", 18, primary(), "charge_current")
+        metricPair(live, "Battery voltage", "charge_voltage", "Reported net battery current", "charge_current")
         live.addView(text("—",12,muted(),false).apply { tag="charge_sensor_note" },params(4,4))
         live.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(6,4))
         metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
@@ -1061,12 +1058,13 @@ class MainActivity : Activity() {
                 }
             }
             body.addView(action("Set custom goal in minutes") {
-                val input = EditText(this).apply {
+                val input = EditText(android.view.ContextThemeWrapper(this,dialogTheme())).apply {
+                    setTextColor(primary());setHintTextColor(muted())
                     inputType = android.text.InputType.TYPE_CLASS_NUMBER
                     setText(WidgetPreferences.goalMinutes(this@MainActivity).toString())
                     hint = "15–1440 minutes"
                 }
-                val dialog = android.app.AlertDialog.Builder(this).setTitle("Daily goal · minutes").setView(input)
+                val dialog = android.app.AlertDialog.Builder(this,dialogTheme()).setTitle("Daily goal · minutes").setView(input)
                     .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
                 dialog.setOnShowListener {
                     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1076,7 +1074,7 @@ class MainActivity : Activity() {
                     }
                 }
                 dialog.show()
-                if (isGlass()) GlassDialogs.apply(this, dialog)
+                styleAlert(dialog)
             }, params(8, 0))
         }
         host.addView(goal, params(0, 10))
@@ -1724,7 +1722,7 @@ class MainActivity : Activity() {
         })
         put("charge_gain", ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
         put("charge_counter_gain", ChargeTracker.sessionChargeGainMah(this, b)?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable")
-        put("charge_rate", ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Needs ≥5 min and ≥2 pp gain" else "No active session")
+        put("charge_rate", ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Collecting readings…" else "No active session")
         put("charge_count", ChargeTracker.sessionCount(this).toString())
         put("peak_charger", ChargeTracker.peakCharger(this))
         put("charge_source", b.source)
@@ -1815,7 +1813,7 @@ class MainActivity : Activity() {
         dialogContent.addView(text("RECORDED USAGE · " + detailRange.caption(), 10, muted(), true))
         val loading = text("Loading daily usage…", 12, muted(), false)
         dialogContent.addView(loading, params(10, 8))
-        val dialog = android.app.AlertDialog.Builder(this)
+        val dialog = android.app.AlertDialog.Builder(this,dialogTheme())
             .setView(dialogContent)
             .setPositiveButton("App info") { _, _ ->
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1823,6 +1821,7 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Close", null)
             .show()
+        styleAlert(dialog)
         val context = applicationContext
         val job = analyticsExecutor.submit {
             val result = runCatching {
@@ -1855,10 +1854,27 @@ class MainActivity : Activity() {
                 && old != "—" && !old.isBlank()) MotionPolicy.metricChange(view)
         }
     }
+    private fun metricPair(parent: LinearLayout, first: String, firstTag: String, second: String, secondTag: String) {
+        val config=resources.configuration
+        val sideBySide= config.screenWidthDp >= 360*config.fontScale.coerceAtLeast(1f)
+        if(!sideBySide) {
+            metric(parent,"—",first,18,primary(),firstTag)
+            metric(parent,"—",second,18,primary(),secondTag)
+            return
+        }
+        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.TOP }
+        val left=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val right=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        metric(left,"—",first,18,primary(),firstTag)
+        metric(right,"—",second,18,primary(),secondTag)
+        row.addView(left,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(8) })
+        row.addView(right,LinearLayout.LayoutParams(0,-2,1f))
+        parent.addView(row,LinearLayout.LayoutParams(-1,-2))
+    }
     private fun metric(parent: LinearLayout, value: String, caption: String, size: Int, color: Int, tag: String?) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
         val v = text(value, size, color, true).apply { fontFeatureSettings = "tnum" }; if (tag != null) v.tag = tag
-        column.addView(v); column.addView(text(caption, 11, muted(), false)); parent.addView(column)
+        column.addView(v); column.addView(text(caption, 12, muted(), false)); parent.addView(column)
     }
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1873,7 +1889,7 @@ class MainActivity : Activity() {
     private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
         text = value; textSize = size.toFloat(); includeFontPadding = false
         setTextColor(if (color == Color.WHITE && isLight()) Color.rgb(15, 23, 42) else if (color == accent() && isLight()) readableAccent() else color)
-        typeface = android.graphics.Typeface.create("sans-serif", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL), if (bold) 600 else 400, false)
     }
     private fun action(title: String, click: () -> Unit) = text(title, 13, Color.BLACK, true).apply {
         gravity = Gravity.CENTER; setPadding(dp(12), dp(13), dp(12), dp(13))
@@ -1911,8 +1927,7 @@ class MainActivity : Activity() {
     private fun accent() = SotTheme.accent(WidgetPreferences.accent(this))
     private fun showBatterySensorReport() {
         val report=runCatching { BatteryMonitor.sensorReport(this) }.getOrElse { "Unable to read battery sensor diagnostics." }
-        val theme = if (isLight()) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert
-        val dialog=android.app.AlertDialog.Builder(this, theme)
+        val dialog=android.app.AlertDialog.Builder(this, dialogTheme())
             .setTitle("Battery sensor report")
             .setMessage(report)
             .setNegativeButton("Close",null)
@@ -1921,6 +1936,10 @@ class MainActivity : Activity() {
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Battery sensor report",report))
             }.create()
         dialog.show()
+        styleAlert(dialog)
+    }
+    private fun dialogTheme(): Int = if(isLight()) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert
+    private fun styleAlert(dialog: android.app.AlertDialog) {
         if(isGlass()) GlassDialogs.apply(this,dialog)
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
