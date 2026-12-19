@@ -39,9 +39,9 @@ Download the **SOT-Widget-Launcher-Preview** artifact from the Actions run for t
 
 - **Since midnight:** screen-on time from local midnight.
 - **Since restart:** screen-on time from the current device boot.
-- **Since last charge:** screen-on time since the last recorded charging session ended.
+- **Since last charge:** screen-on time since the last observed physical unplug.
 
-Usage Access is required to read Android's screen-interactive event history. The last-charge marker is recorded when charging stops or the cable is disconnected. OEM background restrictions and a short charge/unplug cycle can delay or prevent detection, so this mode should be treated as best-effort rather than a hardware battery log.
+Usage Access is required to read Android's screen-interactive event history. The last-charge marker is recorded on observed physical unplug, not when a still-connected battery becomes full or pauses. OEM background restrictions and a short charge/unplug cycle can delay or prevent detection, so this mode should be treated as best-effort rather than a hardware battery log.
 
 ## Live behaviour
 
@@ -51,7 +51,9 @@ Android controls home-screen widget sizing and grid increments. The widget can b
 
 ## Battery and background behaviour
 
-No always-on foreground service is used. WorkManager refreshes the widget every 15 minutes while a widget is installed. A boot receiver restores refresh scheduling, and power connection events help reconcile charging sessions. Actual scheduling can be deferred by Android and OEM battery policies, including One UI and ColorOS.
+Default observation is best-effort: WorkManager targets a 15-minute minimum period even without placed widgets, and may be deferred by Android and OEM power policy. Modern Android limits manifest delivery of implicit power broadcasts.
+ 
+For a charging test, open Charging or Settings > Background Charge Observation and explicitly start a two-hour observation window. This runs a notification-visible, stoppable foreground service receiving public battery and connection broadcasts, without polling, waking the CPU, auto-starting after reboot, or changing battery-optimization settings. Android 13+ notification permission and an enabled observation channel are required by the app. Stop from the notification or the app. The elapsed deadline is enforced on delivered events and awake-time callbacks; sleeping/OEM-stopped processes can delay or interrupt capture. No claim of uninterrupted samples or wall-charger wattage. This private OTA uses the [Android 14+ special-use foreground-service declaration](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use); any future Play submission needs review of that use case.
 
 ## Signed release candidate and device acceptance
 
@@ -63,7 +65,7 @@ For Samsung One UI and OPPO ColorOS, first use the separate launcher preview if 
 - Place all three widgets, resize the card, switch periods independently, change themes and confirm persistence.
 - Switch all five app tabs, tap charts, test light/dark themes, enlarged fonts, gesture navigation and reduced motion.
 - In Settings > Display & Motion, compare highest-refresh and system-adaptive mode. Enable the manufacturer's high-refresh setting where appropriate. Android controls the actual display rate.
-- Verify battery and charging data, including unavailable readings and power restrictions. Background sampling is best-effort, not continuous.
+- Verify battery and charging data, including unavailable readings and power restrictions. Background sampling is best-effort, not continuous. With notifications enabled, start the optional observation window, lock the phone, plug/unplug, replug and pause/full where available. Verify session history and no invented power or endpoint. Stop from the notification; confirm no restart after force-stop or reboot. Repeat with battery saver and notification permission denied.
 - Keep at least one device on v2.0.5 for an end-to-end in-app OTA test once v2.1.0 is published. A signed 2.1.0 candidate already installed will not see a same-version OTA.
 
 Production publication requires a version tag included in main, or explicitly selecting Publish on main. A candidate run does not create a GitHub Release. Do not publish until the device checks are satisfactory.

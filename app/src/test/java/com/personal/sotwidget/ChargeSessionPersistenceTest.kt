@@ -172,6 +172,7 @@ class ChargeSessionPersistenceTest {
         assertFalse(ChargeTracker.isChargingSessionActive(context))
         val ended = ChargeTracker.sessions(context).single()
         assertEquals(-1, ended.endLevel)
+        assertEquals("17% → Unavailable", ended.levelTransitionLabel)
         assertNull(ended.endCounterUah)
         assertNull(ended.chargeGainMah)
         ChargeTracker.sample(context, b) // still the prior connected sticky reading
@@ -184,6 +185,24 @@ class ChargeSessionPersistenceTest {
         ChargeTracker.sample(context, b)
         assertTrue(ChargeTracker.isChargingSessionActive(context))
         assertEquals(1, ChargeTracker.sessionCount(context))
+    }
+
+
+    @Test fun contradictoryStickyReadingCannotClaimChargingInUiOrNotification() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = context.getSharedPreferences("sot_widget_charging", android.content.Context.MODE_PRIVATE)
+        preferences.edit().putBoolean("observed_connection_plugged", false)
+            .putLong("connection_event_elapsed", android.os.SystemClock.elapsedRealtime()).apply()
+        val stale = b.copy(voltageMv = 4000, currentUa = 2000000)
+        val shown = ChargeTracker.presentationSnapshot(context, stale)
+        assertFalse(shown.observationAvailable)
+        assertEquals(17, shown.level)
+        assertNull(shown.chargingPowerW)
+        assertEquals("Charge state unavailable", ChargingReading.from(shown).stateText)
+        val confirmed = stale.copy(plugged = 0, status = BatteryManager.BATTERY_STATUS_DISCHARGING, source = "On battery")
+        assertEquals(confirmed, ChargeTracker.presentationSnapshot(context, confirmed))
+        assertEquals("Unavailable", ChargeSession.levelLabel(-1))
+        assertEquals("100%", ChargeSession.levelLabel(100))
     }
 
 }

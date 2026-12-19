@@ -19,6 +19,11 @@ data class ChargeSession(
 ) {
     val chargeGainMah: Double? get() = ObservedChargeProgress.counterGainMah(startCounterUah, endCounterUah)
     val observedRate: Double? get() = ObservedChargeProgress.rate(startLevel, endLevel, durationMs)
+    val levelTransitionLabel: String get() = levelLabel(startLevel) + " → " + levelLabel(endLevel)
+
+    companion object {
+        fun levelLabel(level: Int): String = if (level in 0..100) "$level%" else "Unavailable"
+    }
 }
 
 data class ChargerProfile(
@@ -113,6 +118,21 @@ object ChargeTracker {
             WidgetPreferences.setLastFullCharge(context, System.currentTimeMillis())
         }
         return true
+    }
+
+    /** A contradictory sticky reading during broadcast settling is not a known
+     * connection state. Keep independently observed level/temperature for display;
+     * suppress state, power and charge-progress claims until reconciliation. */
+    @Synchronized
+    fun presentationSnapshot(context: Context, snapshot: BatterySnapshot): BatterySnapshot {
+        if (!snapshot.observationAvailable) return snapshot
+        val p = prefs(context)
+        val pending = p.getLong(KEY_CONNECTION_EVENT_ELAPSED, -1L)
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        return if (pending >= 0L && elapsed - pending in 0L until STICKY_SETTLE_MS &&
+            p.contains(KEY_CONNECTION_PLUGGED) && p.getBoolean(KEY_CONNECTION_PLUGGED, false) != (snapshot.plugged != 0))
+            snapshot.copy(observationAvailable = false, source = "Unavailable")
+        else snapshot
     }
 
     @Synchronized

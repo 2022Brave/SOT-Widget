@@ -7,7 +7,11 @@ import android.os.PowerManager
 /** A short-lived snapshot for one refresh batch; never persist or reuse across batches. */
 class WidgetRefreshData(context: Context) {
     private val app = context.applicationContext
-    val battery: BatterySnapshot by lazy { BatteryMonitor.read(app).also { ChargeTracker.syncChargingState(app, it) } }
+    val battery: BatterySnapshot by lazy {
+        val raw = BatteryMonitor.read(app)
+        ChargeTracker.syncChargingState(app, raw)
+        ChargeTracker.presentationSnapshot(app, raw)
+    }
     val hasAccess by lazy { SotCalculator.hasUsageAccess(app) }
     val interactive by lazy { (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }
     val today by lazy { if (hasAccess) SotCalculator.todayMillis(app) else 0L }
