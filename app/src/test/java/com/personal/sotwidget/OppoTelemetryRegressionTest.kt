@@ -42,4 +42,17 @@ class OppoTelemetryRegressionTest {
         assertTrue(ChargeTracker.endsSession(battery(plugged = 0)))
         assertTrue(ChargeTracker.endsSession(battery(status = BatteryManager.BATTERY_STATUS_FULL, level = 100)))
     }
+    @Test fun missingObservationNeverClaimsOnBatteryOrPlaysInitialConnectionSound() {
+        val unknown = battery(plugged = 0).copy(observationAvailable = false)
+        val reading = ChargingReading.from(unknown)
+        assertFalse(reading.observationAvailable)
+        assertEquals("Charge state unavailable", reading.stateText)
+        assertEquals("Charge state unavailable", reading.powerText)
+        assertNull(reading.watts)
+        val events = ChargingEvents()
+        events.reset(unknown)
+        assertNull(events.update(battery()))
+        assertNull(events.update(unknown))
+        assertNull(events.update(battery()))
+    }
 }

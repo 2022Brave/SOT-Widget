@@ -91,4 +91,15 @@ class TelemetryWidgetTest {
         assertEquals("64%", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
         assertEquals("Not enough recorded samples", v.findViewById<TextView>(R.id.telemetry_history).text.toString())
     }
+    @Test fun unknownConnectionDoesNotClaimUnplugged() {
+        val app = RuntimeEnvironment.getApplication()
+        val unknown = BatterySnapshot(64, 0, 0, 3800, -1, 32f, 2, -1, -1, "On battery", false)
+        for (large in listOf(false, true)) {
+            val views = TelemetryWidget.render(app, 504, TelemetryWidget.Kind.CHARGING, large, unknown,
+                emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
+            assertEquals("64%", views.findViewById<TextView>(R.id.telemetry_value).text.toString())
+            assertEquals("Charge state unavailable", views.findViewById<TextView>(R.id.telemetry_status).text.toString())
+            assertEquals("Awaiting battery observation", views.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
+        }
+    }
 }

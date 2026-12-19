@@ -129,4 +129,61 @@ class ChargeSessionPersistenceTest {
         assertEquals(8f, samples.last().validatedChargingPowerW!!, .001f)
     }
 
+    @Test fun fullClosesChargingRecordButSotStartsOnlyAtPhysicalUnplug() {
+        val context = RuntimeEnvironment.getApplication()
+        WidgetPreferences.setLastFullCharge(context, 1L)
+        ChargeTracker.sample(context, b)
+        val full = b.copy(level = 100, status = BatteryManager.BATTERY_STATUS_FULL)
+        ChargeTracker.sample(context, full)
+        assertEquals(1, ChargeTracker.sessionCount(context))
+        assertFalse(ChargeTracker.isChargingSessionActive(context))
+        assertEquals(1L, ChargeTracker.lastChargeEndedAt(context))
+        ChargeTracker.sample(context, full)
+        assertEquals(1L, ChargeTracker.lastChargeEndedAt(context))
+        val unplugged = full.copy(plugged = 0, status = BatteryManager.BATTERY_STATUS_DISCHARGING, source = "On battery")
+        ChargeTracker.sample(context, unplugged)
+        val boundary = ChargeTracker.lastChargeEndedAt(context)
+        assertTrue(boundary > 1L)
+        assertEquals(1, ChargeTracker.sessionCount(context))
+        ChargeTracker.sample(context, unplugged)
+        ChargeTracker.onPowerDisconnected(context, unplugged)
+        assertEquals(boundary, ChargeTracker.lastChargeEndedAt(context))
+    }
+
+    @Test fun connectedIdleThenUnplugResetsSotWithoutInventingAChargeSession() {
+        val context = RuntimeEnvironment.getApplication()
+        val idle = b.copy(status = BatteryManager.BATTERY_STATUS_NOT_CHARGING)
+        ChargeTracker.sample(context, idle)
+        assertEquals(0, ChargeTracker.sessionCount(context))
+        assertFalse(ChargeTracker.isChargingSessionActive(context))
+        ChargeTracker.sample(context, idle.copy(plugged = 0, observationAvailable = false))
+        assertEquals(0L, ChargeTracker.lastChargeEndedAt(context))
+        ChargeTracker.sample(context, idle.copy(plugged = 0, status = BatteryManager.BATTERY_STATUS_DISCHARGING, source = "On battery"))
+        assertTrue(ChargeTracker.lastChargeEndedAt(context) > 0L)
+        assertEquals(0, ChargeTracker.sessionCount(context))
+    }
+
+    @Test fun staleStickyStateAfterBroadcastCannotReopenSessionOrInventEndpoint() {
+        val context = RuntimeEnvironment.getApplication()
+        ChargeTracker.sample(context, b)
+        ChargeTracker.onPowerDisconnected(context, b)
+        val boundary = ChargeTracker.lastChargeEndedAt(context)
+        assertTrue(boundary > 0L)
+        assertFalse(ChargeTracker.isChargingSessionActive(context))
+        val ended = ChargeTracker.sessions(context).single()
+        assertEquals(-1, ended.endLevel)
+        assertNull(ended.endCounterUah)
+        assertNull(ended.chargeGainMah)
+        ChargeTracker.sample(context, b) // still the prior connected sticky reading
+        assertFalse(ChargeTracker.isChargingSessionActive(context))
+        assertEquals(boundary, ChargeTracker.lastChargeEndedAt(context))
+        ChargeTracker.onPowerConnected(context, b.copy(plugged = 0)) // stale disconnected sticky
+        assertEquals(boundary, ChargeTracker.lastChargeEndedAt(context))
+        ChargeTracker.sample(context, b.copy(plugged = 0))
+        assertEquals(boundary, ChargeTracker.lastChargeEndedAt(context))
+        ChargeTracker.sample(context, b)
+        assertTrue(ChargeTracker.isChargingSessionActive(context))
+        assertEquals(1, ChargeTracker.sessionCount(context))
+    }
+
 }

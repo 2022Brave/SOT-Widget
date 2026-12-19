@@ -97,6 +97,7 @@ object TelemetryWidget {
             WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),
                 WidgetPreferences.typography(context,id)))
         text(R.id.telemetry_status, when {
+            !reading.observationAvailable -> "Charge state unavailable"
             isCharging -> "Charging · ${battery.source}"
             battery.status == BatteryManager.BATTERY_STATUS_FULL -> "Fully charged"
             battery.plugged != 0 -> "Plugged in · idle"
@@ -104,6 +105,7 @@ object TelemetryWidget {
         }, colors.secondary)
         text(R.id.telemetry_secondary, if (charging) {
             when {
+                !reading.observationAvailable -> "Awaiting battery observation"
                 reading.state == ChargingState.FULL -> "Charging complete"
                 reading.state == ChargingState.CONNECTED -> "Connected · not charging"
                 !isCharging -> "Connect power to track charging"
@@ -117,8 +119,9 @@ object TelemetryWidget {
         if (large) {
             val period=WidgetPreferences.telemetryPeriod(context,id,if(charging) 30 else 1)
             val peak=ChargeTracker.currentSessionPeak(context).takeIf { ChargeTracker.isChargingSessionActive(context) && it>0f }
-            val gain=ChargeTracker.sessionGain(context,battery.level)
+            val gain=ChargeTracker.sessionGain(context,battery.level).takeIf { battery.observationAvailable }
             text(R.id.telemetry_details, if (charging) when {
+                !reading.observationAvailable -> "Charge state unavailable"
                 peak!=null -> "Session peak  "+number(peak,"%.1f W")
                 gain!=null -> "Session gain  "+String.format(Locale.US,"%+d pp",gain)
                 else -> "No active session"

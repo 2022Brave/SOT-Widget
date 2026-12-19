@@ -39,4 +39,16 @@ class DashboardWidgetTest {
         assertEquals(SotCalculator.formattedTime(60000L), row.findViewById<TextView>(R.id.dashboard_app_duration).text.toString())
         assertEquals("Today, selected", root.findViewById<TextView>(R.id.dashboard_today_filter).contentDescription)
     }
+    @Test fun chargePeriodPausesWhenConnectionStateIsUnavailable() {
+        val app = RuntimeEnvironment.getApplication()
+        val unknown = BatterySnapshot(64, 0, 0, 3800, -1, 31f, 0, -1, -1, "On battery", false)
+        val root = DashboardWidget.render(app, 1011, DashboardWidget.Tier.STANDARD,
+            WidgetPreferences.AMOLED, SotTheme.accent(WidgetPreferences.ACCENT_CYAN),
+            WidgetPreferences.CORNER_ROUNDED, WidgetPreferences.SINCE_FULL_CHARGE,
+            true, false, 3600000L, 3600000L, true, unknown, emptyList(), emptyList())
+            .apply(app, AppWidgetHostView(app))
+        assertEquals("CHARGE STATE", root.findViewById<TextView>(R.id.period_label).text.toString())
+        assertEquals("Unavailable", root.findViewById<TextView>(R.id.time_placeholder).text.toString())
+        assertEquals(android.view.View.GONE, root.findViewById<android.widget.Chronometer>(R.id.time_value).visibility)
+    }
 }
