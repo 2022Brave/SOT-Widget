@@ -58,12 +58,16 @@ object ChargeTracker {
     fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         recordCycleSample(context, snapshot)
         val p = prefs(context)
-        if (!isActivelyCharging(snapshot)) {
+        if (endsSession(snapshot)) {
             if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level)
             return
         }
+        // A connected-but-idle/unknown sample may be an OEM charging pause.
+        // Keep the session, but do not start one or accrue a power peak without
+        // an explicit charging status.
+        if (!isActivelyCharging(snapshot)) return
         if (p.getLong(KEY_SESSION_START, 0L) == 0L) beginSession(context, snapshot)
-        val watts = snapshot.powerW
+        val watts = snapshot.chargingPowerW ?: return
         val currentPeak = p.getFloat(KEY_SESSION_PEAK, 0f)
         if (watts > currentPeak) {
             val fingerprint = chargerFingerprint(snapshot, watts)
@@ -76,18 +80,19 @@ object ChargeTracker {
         }
     }
 
-    private fun isActivelyCharging(snapshot: BatterySnapshot): Boolean =
-        snapshot.plugged != 0 &&
-            (snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-             snapshot.status == android.os.BatteryManager.BATTERY_STATUS_UNKNOWN)
+    internal fun isActivelyCharging(snapshot: BatterySnapshot): Boolean =
+        snapshot.plugged != 0 && snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+
+    internal fun endsSession(snapshot: BatterySnapshot): Boolean =
+        snapshot.plugged == 0 || snapshot.status == android.os.BatteryManager.BATTERY_STATUS_FULL
 
     private fun beginSession(context: Context, snapshot: BatterySnapshot) {
         val p = prefs(context)
         p.edit()
             .putLong(KEY_SESSION_START, System.currentTimeMillis())
             .putInt(KEY_START_LEVEL, snapshot.level)
-            .putFloat(KEY_SESSION_PEAK, snapshot.powerW)
-            .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot, snapshot.powerW))
+            .putFloat(KEY_SESSION_PEAK, snapshot.chargingPowerW ?: 0f)
+            .putString(KEY_SESSION_CHARGER, chargerFingerprint(snapshot, snapshot.chargingPowerW ?: 0f))
             .apply()
     }
 
@@ -201,8 +206,14 @@ object ChargeTracker {
         return if (p.getLong(KEY_SESSION_START, 0L) > 0L) p.getFloat(KEY_SESSION_PEAK, 0f)
         else p.getFloat(KEY_LAST_SESSION_PEAK, 0f)
     }
-    fun peakEver(context: Context): Float = prefs(context).getFloat(KEY_PEAK_EVER, 0f)
-    fun peakCharger(context: Context): String = prefs(context).getString(KEY_PEAK_CHARGER, "Not recorded") ?: "Not recorded"
+    fun peakEver(context: Context): Float = prefs(context).getFloat(KEY_PEAK_EVER, 0f).takeIf { it.isFinite() && it > 0f } ?: 0f
+    fun peakCharger(context: Context): String = if (peakEver(context) > 0f)
+        prefs(context).getString(KEY_PEAK_CHARGER, "Not recorded") ?: "Not recorded" else "Not recorded"
+    fun sessionGain(context: Context, level: Int): Int? {
+        val p = prefs(context)
+        val start = p.getInt(KEY_START_LEVEL, -1)
+        return if (p.getLong(KEY_SESSION_START, 0L) > 0 && start in 0..100 && level in 0..100) level - start else null
+    }
     fun sessionCount(context: Context): Int = prefs(context).getInt(KEY_SESSION_COUNT, 0)
     fun lastChargeEndedAt(context: Context): Long = WidgetPreferences.lastFullCharge(context)
 
@@ -211,8 +222,9 @@ object ChargeTracker {
         return (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
             ChargeSession(o.optLong("started"), o.optLong("ended"), o.optLong("duration"),
-                o.optInt("startLevel", -1), o.optInt("endLevel", -1), o.optDouble("peakW").toFloat(),
-                o.optString("charger", "Unknown charger"))
+                o.optInt("startLevel", -1), o.optInt("endLevel", -1),
+                o.optDouble("peakW", 0.0).toFloat().takeIf { it.isFinite() && it > 0f } ?: 0f,
+                profileLabel(o.optString("charger", "Unknown charger"), o.optDouble("peakW", 0.0).toFloat()))
         }
     }
 
@@ -225,7 +237,11 @@ object ChargeTracker {
             val value = obj.optJSONObject(key) ?: continue
             result.add(key to (value.optInt("count") to value.optDouble("peakW").toFloat()))
         }
-        return result.sortedByDescending { it.second.second }
+        // Normalize legacy zero/invalid-power profiles on read without deleting sessions.
+        return result.groupBy { profileLabel(it.first, it.second.second) }.map { (label, rows) ->
+            label to (rows.sumOf { it.second.first } to
+                (rows.map { it.second.second }.filter { it.isFinite() && it > 0f }.maxOrNull() ?: 0f))
+        }.sortedByDescending { it.second.second }
     }
 
     // Compatibility with the first release's full-charge tracker entry points.

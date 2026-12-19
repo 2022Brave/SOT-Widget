@@ -29,7 +29,7 @@ data class ChargingReading(val level: Int, val state: ChargingState, val watts: 
                 b.status == BatteryManager.BATTERY_STATUS_CHARGING -> ChargingState.CHARGING
                 else -> ChargingState.CONNECTED
             }
-            return ChargingReading(b.level, state, b.powerW.takeIf { state == ChargingState.CHARGING && b.hasPower }, b.source)
+            return ChargingReading(b.level, state, b.chargingPowerW, b.source)
         }
     }
 }

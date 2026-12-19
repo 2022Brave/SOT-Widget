@@ -76,14 +76,14 @@ object TelemetryWidget {
         val reading = ChargingReading.from(battery)
         val isCharging = reading.state == ChargingState.CHARGING
         val chargingStyle = WidgetPreferences.chargingStyle(context, id)
-        val powerAvailable = battery.hasPower
+        val powerAvailable = reading.watts != null
         val level = if (battery.level in 0..100) "${battery.level}%" else "—"
         val charging = kind == Kind.CHARGING
         views.setImageViewResource(R.id.telemetry_background, SotTheme.widgetBackground(theme, WidgetPreferences.corner(context, id), WidgetPreferences.glassFinish(context, id)))
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
-            if (!isCharging) level else if (powerAvailable) number(battery.powerW, "%.1f W") else "—"
+            if (!isCharging) level else reading.watts?.let { number(it, "%.1f W") } ?: "—"
         } else level)
         views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
             WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),

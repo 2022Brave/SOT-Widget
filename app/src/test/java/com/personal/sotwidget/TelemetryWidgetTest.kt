@@ -52,9 +52,20 @@ class TelemetryWidgetTest {
     @Test fun missingSensorsAreNotPresentedAsZeroPower() {
         val app = RuntimeEnvironment.getApplication()
         val snapshot = BatterySnapshot(64, 1, android.os.BatteryManager.BATTERY_STATUS_CHARGING, 3800, -1, 32f, 2, -1, -1, "AC")
+        val cases = listOf(snapshot, snapshot.copy(voltageMv = 3, currentUa = 4000),
+            snapshot.copy(currentUa = 0), snapshot.copy(currentUa = -2000000),
+            snapshot.copy(currentUa = Int.MIN_VALUE))
         for (large in listOf(false, true)) {
-            val v = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large, snapshot, emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
-            assertEquals("—", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
+            for (reading in cases) {
+                val v = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large, reading, emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
+                assertEquals("—", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
+                assertEquals("Charging · AC", v.findViewById<TextView>(R.id.telemetry_status).text.toString())
+                assertEquals("64% · Power not reported", v.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
+            }
+            val valid = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large,
+                snapshot.copy(voltageMv = 4000, currentUa = 2000000), emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
+            assertEquals("8.0 W", valid.findViewById<TextView>(R.id.telemetry_value).text.toString())
+            assertEquals("64% · Battery-side power", valid.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
         }
     }
     @Test fun batteryLevelAndExpandedLayoutUseRecordedValues() {
