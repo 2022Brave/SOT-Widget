@@ -1600,7 +1600,8 @@ class MainActivity : Activity() {
                     add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Validated peak battery-side power",
                         if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
                         "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
-                            "; start=" + session.startLevel + "%; end=" + session.endLevel + "%" +
+                            "; start=" + (session.startLevel.takeIf { it in 0..100 }?.let { "$it%" } ?: "Unavailable") +
+                            "; end=" + (session.endLevel.takeIf { it in 0..100 }?.let { "$it%" } ?: "Unavailable") +
                             "; legacyUnverifiedPeak=" + (session.legacyPeakWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable") +
                             "; observedCounterChange=" + (session.chargeGainMah?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable") +
                             "; observedLevelRate=" + (session.observedRate?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: "Unavailable"))
@@ -1679,7 +1680,7 @@ class MainActivity : Activity() {
                 if (b.hasTemperature) String.format(Locale.US, "%.1f°C", b.temperatureC) else "Temperature unavailable"
             if(view.text.toString()!=next) view.text=next
         }
-        status.text = (if (b.plugged != 0) "● " + chargingReading.stateText else "○ On battery") +
+        status.text = (if (!b.observationAvailable) chargingReading.stateText else if (b.plugged != 0) "● " + chargingReading.stateText else "○ On battery") +
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
         val now = System.currentTimeMillis()
@@ -1711,17 +1712,18 @@ class MainActivity : Activity() {
         val liveDelta = if (allowed && (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
             (now - sotReconciledAt).coerceAtLeast(0L) else 0L
         put("sot_today", if (allowed) duration(cachedTodaySot + liveDelta) else "Access needed")
-        put("sot_charge", if (b.plugged != 0) "Connected" else if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
+        put("sot_charge", if (!b.observationAvailable) "Charge state unavailable" else if (b.plugged != 0) "Connected" else if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
             duration(cachedChargeSot + liveDelta) else "No charge data")
         put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
         host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.let { capsule ->
             val chargeKnown = ChargeTracker.lastChargeEndedAt(this) > 0L
             val label = when (glassPeriod) {
                 WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
-                WidgetPreferences.SINCE_FULL_CHARGE -> if (b.plugged != 0) "CURRENT CHARGE" else "SINCE LAST CHARGE"
+                WidgetPreferences.SINCE_FULL_CHARGE -> if (!b.observationAvailable) "CHARGE STATE" else if (b.plugged != 0) "CURRENT CHARGE" else "SINCE LAST CHARGE"
                 else -> "TODAY"
             }
             val reading = when {
+                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && !b.observationAvailable -> "Unavailable"
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && b.plugged != 0 -> chargingReading.levelText
                 !allowed -> "Access needed"
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && !chargeKnown -> "No charge data"
@@ -1745,18 +1747,19 @@ class MainActivity : Activity() {
         put("charge_power", chargePower(b)); put("charge_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
         put("charge_current", reportedCurrent(b))
         put("charge_sensor_note", when {
+            !b.observationAvailable -> "Current charge state is unavailable. Existing session data is retained."
             b.plugged == 0 -> "Connect power to track a charging session."
             chargingReading.state == ChargingState.FULL -> "Battery reports fully charged."
             chargingReading.state != ChargingState.CHARGING -> "Connected; waiting for an explicit charging status."
             b.chargingPowerW == null -> "Device does not report usable charging power. Raw current may be unreliable; level and session progress remain available."
             else -> "Estimated battery-side power using positive net current and reported voltage."
         })
-        put("charge_gain", ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
+        put("charge_gain", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
         put("charge_counter_gain", ChargeTracker.sessionChargeGainMah(this, b)?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable")
         put("charge_rate", ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Collecting readings…" else "No active session")
         put("charge_count", ChargeTracker.sessionCount(this).toString())
         put("peak_charger", ChargeTracker.peakCharger(this))
-        put("charge_source", b.source)
+        put("charge_source", if (b.observationAvailable) b.source else "Unavailable")
         val start = ChargeTracker.sessionStart(this)
         put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
         put("peak_ever", ChargeTracker.peakEver(this).takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")

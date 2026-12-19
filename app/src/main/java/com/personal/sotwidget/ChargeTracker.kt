@@ -47,6 +47,10 @@ object ChargeTracker {
     private const val KEY_VALID_PEAK_EVER = "validated_peak_w_ever"
     private const val KEY_VALID_PEAK_CHARGER = "validated_peak_charger"
     private const val KEY_VALID_PROFILES = "validated_charger_profiles"
+    // Physical power connection and active charging sessions have different boundaries.
+    private const val KEY_CONNECTION_PLUGGED = "observed_connection_plugged"
+    private const val KEY_CONNECTION_EVENT_ELAPSED = "connection_event_elapsed"
+    private const val STICKY_SETTLE_MS = 10_000L
     private const val KEY_CYCLE_LAST_LEVEL = "cycle_last_level"
     private const val KEY_CYCLE_LAST_TIME = "cycle_last_time"
     private const val KEY_CYCLE_LAST_PLUGGED = "cycle_last_plugged"
@@ -61,24 +65,59 @@ object ChargeTracker {
     }
 
     @Synchronized
-    fun onPowerConnected(context: Context) {
-        val snapshot = BatteryMonitor.read(context)
+    fun onPowerConnected(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        observeConnection(context, connected = true, fromBroadcast = true)
         // The connection broadcast can precede the updated battery sticky intent.
-        // Let sample() start a session only after observing a charging state.
-        sample(context, snapshot)
+        // Let sample() start a session only after observing an explicit charging state.
+        if (snapshot.observationAvailable && snapshot.plugged != 0) sample(context, snapshot)
         WidgetUpdater.refresh(context)
     }
 
     @Synchronized
-    fun onPowerDisconnected(context: Context) {
-        val snapshot = BatteryMonitor.read(context)
-        if (isChargingSessionActive(context)) finishSession(context, snapshot.level, snapshot.remainingChargeUah)
-        else WidgetUpdater.refresh(context)
+    fun onPowerDisconnected(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
+        observeConnection(context, connected = false, fromBroadcast = true)
+        if (isChargingSessionActive(context)) {
+            // A stale or absent sticky snapshot is not proof of the end-level/counter.
+            val confirmed = snapshot.observationAvailable && snapshot.plugged == 0
+            finishSession(context, if (confirmed) snapshot.level else -1,
+                if (confirmed) snapshot.remainingChargeUah else null)
+        }
+        if (snapshot.observationAvailable && snapshot.plugged == 0) sample(context, snapshot)
+        WidgetUpdater.refresh(context)
+    }
+
+    /**
+     * Only unplugging resets the since-last-charge screen-time boundary. Full/idle
+     * states may end or pause a charging record while power is still connected.
+     * The explicit broadcast is authoritative during its short sticky-intent settling
+     * window; do not let a lagging contradictory sample create phantom sessions.
+     */
+    private fun observeConnection(context: Context, connected: Boolean, fromBroadcast: Boolean): Boolean {
+        val p = prefs(context)
+        val previous = if (p.contains(KEY_CONNECTION_PLUGGED))
+            p.getBoolean(KEY_CONNECTION_PLUGGED, false) else null
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val pending = p.getLong(KEY_CONNECTION_EVENT_ELAPSED, -1L)
+        if (!fromBroadcast && pending >= 0L) {
+            if (previous != null && previous != connected && elapsed - pending in 0L until STICKY_SETTLE_MS)
+                return false
+            // Confirmed state or expired/rebooted elapsed clock: trust the fresh observation.
+            p.edit().remove(KEY_CONNECTION_EVENT_ELAPSED).apply()
+        }
+        if (previous != connected) {
+            p.edit().putBoolean(KEY_CONNECTION_PLUGGED, connected).apply()
+        }
+        if (fromBroadcast) p.edit().putLong(KEY_CONNECTION_EVENT_ELAPSED, elapsed).apply()
+        if (!connected && (previous == true || isChargingSessionActive(context) ||
+                (fromBroadcast && previous == null))) {
+            WidgetPreferences.setLastFullCharge(context, System.currentTimeMillis())
+        }
+        return true
     }
 
     @Synchronized
     fun sample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
-        if (!snapshot.observationAvailable) return
+        if (!snapshot.observationAvailable || !observeConnection(context, snapshot.plugged != 0, fromBroadcast = false)) return
         recordCycleSample(context, snapshot)
         val p = prefs(context)
         if (endsSession(snapshot)) {
@@ -183,9 +222,9 @@ object ChargeTracker {
             .remove(KEY_VALID_SESSION_PEAK)
             .remove(KEY_SESSION_CHARGER)
             .apply()
-        // "Since last charge" starts when charging stops, not when a full battery is reached.
-        WidgetPreferences.setLastFullCharge(context, ended)
-        WidgetUpdater.refresh(context)
+        // The physical connection observer owns the SOT boundary; a FULL session
+        // may close while still plugged in. The calling worker/receiver/activity
+        // owns its refresh, avoiding a recursive widget render during sampling.
     }
 
     private fun positivePower(value: Float): Float = value.takeIf { it.isFinite() && it > 0f } ?: 0f
@@ -278,6 +317,7 @@ object ChargeTracker {
         return ObservedChargeProgress.rate(p.getInt(KEY_START_LEVEL, -1), snapshot.level, now - start)
     }
     fun sessionCount(context: Context): Int = prefs(context).getInt(KEY_SESSION_COUNT, 0)
+    // Kept for compatibility; represents the last observed physical unplug, not FULL.
     fun lastChargeEndedAt(context: Context): Long = WidgetPreferences.lastFullCharge(context)
 
     fun sessions(context: Context): List<ChargeSession> {

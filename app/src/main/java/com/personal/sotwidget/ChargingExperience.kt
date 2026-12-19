@@ -8,28 +8,29 @@ enum class ChargingStyle(val label: String) {
     CRYSTAL_CHARGE("Crystal Charge"), PRISM_FLOW("Prism Flow"), LIQUID_CORE("Liquid Core")
 }
 enum class ChargingState { UNPLUGGED, CONNECTED, CHARGING, FULL }
-data class ChargingReading(val level: Int, val state: ChargingState, val watts: Float?, val source: String) {
+data class ChargingReading(val level: Int, val state: ChargingState, val watts: Float?, val source: String,
+                           val observationAvailable: Boolean = true) {
     val levelText get() = if (level in 0..100) "${level}%" else "—"
-    val stateText get() = when (state) {
+    val stateText get() = if (!observationAvailable) "Charge state unavailable" else when (state) {
         ChargingState.UNPLUGGED -> "On battery"
         ChargingState.CONNECTED -> "Connected · idle"
         ChargingState.CHARGING -> "Charging · $source"
         ChargingState.FULL -> "Fully charged"
     }
     val powerText get() = when {
-        state != ChargingState.CHARGING -> stateText
+        !observationAvailable || state != ChargingState.CHARGING -> stateText
         watts == null -> "Power not reported"
         else -> String.format(java.util.Locale.US, "%.1f W", watts)
     }
     companion object {
         fun from(b: BatterySnapshot): ChargingReading {
             val state = when {
-                b.plugged == 0 -> ChargingState.UNPLUGGED
+                !b.observationAvailable || b.plugged == 0 -> ChargingState.UNPLUGGED
                 b.status == BatteryManager.BATTERY_STATUS_FULL -> ChargingState.FULL
                 b.status == BatteryManager.BATTERY_STATUS_CHARGING -> ChargingState.CHARGING
                 else -> ChargingState.CONNECTED
             }
-            return ChargingReading(b.level, state, b.chargingPowerW, b.source)
+            return ChargingReading(b.level, state, b.chargingPowerW, if (b.observationAvailable) b.source else "Unavailable", b.observationAvailable)
         }
     }
 }
@@ -50,7 +51,7 @@ enum class ChargingEvent { CONNECTED, STARTED, FULL, PREVIEW }
 /** Never chime for the initial sticky battery broadcast or repeated readings. */
 class ChargingEvents {
     private var previous: ChargingState? = null
-    fun reset(b: BatterySnapshot) { previous = ChargingReading.from(b).state }
+    fun reset(b: BatterySnapshot) { previous = if (b.observationAvailable) ChargingReading.from(b).state else null }
     fun update(b: BatterySnapshot): ChargingEvent? {
         if(!b.observationAvailable) return null
         val next = ChargingReading.from(b).state

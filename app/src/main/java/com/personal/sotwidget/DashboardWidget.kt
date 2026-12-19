@@ -65,16 +65,18 @@ object DashboardWidget {
         action(R.id.period_label, BaseSotWidgetProvider.ACTION_CYCLE_MODE)
         v.setTextColor(R.id.time_value, colors.primary)
         v.setTextColor(R.id.time_placeholder, colors.primary)
-        val connectedCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && battery.plugged != 0
-        val available = hasAccess && !connectedCharge
+        val unknownCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && !battery.observationAvailable
+        val connectedCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && battery.observationAvailable && battery.plugged != 0
+        val available = hasAccess && !connectedCharge && !unknownCharge
         // Retain a useful live daily timer when the selected charge boundary is missing.
         val displayedSot = if (missingCharge) today else sot
-        if (connectedCharge) text(R.id.period_label, "CURRENT CHARGE", accent)
+        if (unknownCharge) text(R.id.period_label, "CHARGE STATE", accent)
+        else if (connectedCharge) text(R.id.period_label, "CURRENT CHARGE", accent)
         else if (hasAccess && missingCharge) text(R.id.period_label, "TODAY · NO CHARGE DATA", accent)
         v.setViewVisibility(R.id.time_value, if (available) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.time_placeholder, if (available) View.GONE else View.VISIBLE)
         v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) displayedSot else 0L, "%s", available && interactive)
-        text(R.id.time_placeholder, if (connectedCharge) "Connected" else if (!hasAccess) "Grant access" else "No charge data")
+        text(R.id.time_placeholder, if (unknownCharge) "Unavailable" else if (connectedCharge) "Connected" else if (!hasAccess) "Grant access" else "No charge data")
         val fontScale = context.resources.configuration.fontScale
         val showBattery = WidgetPreferences.showBattery(context, id) && (width <= 0 || width >= (200 * fontScale.coerceAtLeast(1f)).toInt())
         val showGoal = WidgetPreferences.showRing(context, id) && (height <= 0 || height >= 82 * fontScale.coerceAtLeast(1f))
@@ -85,7 +87,7 @@ object DashboardWidget {
         val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
-        text(R.id.dashboard_battery_label, if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
+        text(R.id.dashboard_battery_label, if (!battery.observationAvailable) "State unknown" else if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
         v.setContentDescription(R.id.dashboard_battery, if (battery.level in 0..100) "Battery ${battery.level} percent. Open battery insights." else "Battery level unavailable. Open battery insights.")
         v.setViewVisibility(R.id.dashboard_goal, if (showGoal) View.VISIBLE else View.GONE)
         text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
