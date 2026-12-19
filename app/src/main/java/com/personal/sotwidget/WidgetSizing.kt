@@ -5,13 +5,15 @@ object WidgetSizing {
     data class Compact(val goal: Boolean, val battery: Boolean, val timerSp: Float)
     fun timerSp(width: Int, fontScale: Float, preferred: Float, chars: Int = 9): Float {
         val budget = if (width > 0) width else 110
-        return (budget / (chars * .62f * fontScale.coerceAtLeast(1f))).coerceIn(14f, preferred)
+        return (budget / (chars.coerceAtLeast(1) * .62f * fontScale.coerceAtLeast(1f))).coerceIn(14f, preferred.coerceAtLeast(14f))
     }
     fun compact(width: Int, height: Int, fontScale: Float, wantsGoal: Boolean, wantsBattery: Boolean): Compact {
         val w = if (width > 0) width else 110
         val scale = fontScale.coerceAtLeast(1f)
         var remaining = w - 22
-        val goal = wantsGoal && height >= 48 && remaining >= 44 + 9 * .62f * 20 * scale
+        // If both are requested in a constrained width, prioritize factual battery level.
+        val batteryBudget = if(wantsBattery) 45*scale else 0f
+        val goal = wantsGoal && height >= 48 && remaining >= 44 + batteryBudget + 9 * .62f * 20 * scale
         if (goal) remaining -= 45
         val battery = wantsBattery && height >= 48 && remaining >= 45 * scale + 9 * .62f * 20 * scale
         if (battery) remaining -= (45 * scale).toInt()

@@ -14,10 +14,13 @@ import java.util.Locale
 
 object DashboardWidget {
     enum class Tier { SMALL, STANDARD, EXPANDED }
-    internal fun tier(width: Int, height: Int): Tier = when {
-        width >= 250 && height >= 290 -> Tier.EXPANDED
-        width >= 230 && height >= 158 -> Tier.STANDARD
-        else -> Tier.SMALL
+    internal fun tier(width: Int, height: Int, fontScale: Float = 1f): Tier {
+        val scale=fontScale.coerceAtLeast(1f)
+        return when {
+            width >= 250*scale && height >= 290*scale -> Tier.EXPANDED
+            width >= 230*scale && height >= 158*scale -> Tier.STANDARD
+            else -> Tier.SMALL
+        }
     }
 
     internal fun trendHeight(height:Int,fontScale:Float):Int =

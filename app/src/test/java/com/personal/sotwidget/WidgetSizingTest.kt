@@ -13,6 +13,11 @@ class WidgetSizingTest {
         assertTrue(wide.battery)
         assertTrue(wide.timerSp >= small.timerSp)
     }
+    @Test fun constrainedWidthPrioritizesBatteryOverDecorativeGoal() {
+        val constrained=WidgetSizing.compact(205,60,1f,true,true)
+        assertFalse(constrained.goal)
+        assertTrue(constrained.battery)
+    }
     @Test fun largeFontScaleReducesOptionalContent() {
         val normal = WidgetSizing.compact(240, 60, 1f, true, true)
         val large = WidgetSizing.compact(240, 60, 2f, true, true)
