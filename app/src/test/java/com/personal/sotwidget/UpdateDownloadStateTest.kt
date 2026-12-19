@@ -13,4 +13,21 @@ class UpdateDownloadStateTest {
         assertFalse(UpdateManager.isActiveDownload(DownloadManager.STATUS_FAILED))
         assertFalse(UpdateManager.isActiveDownload(null))
     }
+    @Test fun progressNeverClaimsZeroPercentWhenTotalIsUnknown() {
+        val unknown = UpdateDownloadState(DownloadManager.STATUS_RUNNING, 0, 2048, -1)
+        assertFalse(unknown.hasKnownTotal)
+        assertEquals("Downloading update", unknown.activeTitle)
+        assertEquals("Downloading update · 42%", UpdateDownloadState(DownloadManager.STATUS_RUNNING, 42, 420, 1000).activeTitle)
+        assertEquals(100, UpdateDownloadState(DownloadManager.STATUS_RUNNING, 150, 1200, 1000).boundedProgress)
+    }
+
+    @Test fun queuedAndPausedReasonsAreDistinguishedFromNetworkFailure() {
+        assertEquals("Update queued", UpdateDownloadState(DownloadManager.STATUS_PENDING, 0, 0, -1).activeTitle)
+        assertEquals("Download paused · waiting for Wi-Fi", UpdateDownloadState(DownloadManager.STATUS_PAUSED, 20, 20, 100,
+            DownloadManager.PAUSED_QUEUED_FOR_WIFI).activeTitle)
+        assertEquals("Download paused · retrying", UpdateDownloadState(DownloadManager.STATUS_PAUSED, 20, 20, 100,
+            DownloadManager.PAUSED_WAITING_TO_RETRY).activeTitle)
+        assertEquals("Download paused · waiting for network", UpdateDownloadState(DownloadManager.STATUS_PAUSED, 20, 20, 100,
+            DownloadManager.PAUSED_WAITING_FOR_NETWORK).activeTitle)
+    }
 }

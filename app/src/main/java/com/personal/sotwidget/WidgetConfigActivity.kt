@@ -28,6 +28,10 @@ class WidgetConfigActivity : Activity() {
     private lateinit var cornerGroup: RadioGroup
     private lateinit var glassFinishGroup: RadioGroup
     private lateinit var typographyGroup: RadioGroup
+    private var historyPeriodGroup: RadioGroup? = null
+    private val chromeTheme by lazy { WidgetPreferences.theme(this) }
+    private val chromeColors by lazy { SotTheme.colors(chromeTheme) }
+    private val chromeAccent by lazy { SotTheme.readableAccent(chromeTheme, WidgetPreferences.accent(this)) }
     private lateinit var glassFinishSection: LinearLayout
     private lateinit var showBatteryToggle: CheckBox
     private lateinit var showRingToggle: CheckBox
@@ -65,6 +69,12 @@ class WidgetConfigActivity : Activity() {
         }
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = chromeTheme == WidgetPreferences.LIGHT
+            isAppearanceLightNavigationBars = chromeTheme == WidgetPreferences.LIGHT
+        }
+        window.statusBarColor = chromeColors.canvas
+        window.navigationBarColor = chromeColors.canvas
         compactPreview = provider.className == SotCompactWidgetProvider::class.java.name
         telemetryPreview = when (provider.className) {
             BatteryInsightsWidgetProvider::class.java.name -> "Battery"
@@ -80,27 +90,27 @@ class WidgetConfigActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(24))
-            setBackgroundColor(Color.rgb(5, 7, 10))
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            setBackgroundColor(chromeColors.canvas)
         }
         root.addView(TextView(this).apply {
-            text = "SOT  /  WIDGET SETTINGS"
+            text = "WIDGET SETTINGS"
             textSize = 10f
             letterSpacing = 0.14f
-            setTextColor(Color.rgb(0, 217, 245))
+            setTextColor(chromeAccent)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         root.addView(TextView(this).apply {
-            text = "Make it yours."
-            textSize = 25f
-            setTextColor(Color.WHITE)
+            text = "Customize widget"
+            textSize = 24f
+            setTextColor(chromeColors.primary)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(0, dp(7), 0, dp(4))
         })
         root.addView(TextView(this).apply {
-            text = "Every setting below applies only to this widget instance."
+            text = "Changes apply to this widget only."
             textSize = 12f
-            setTextColor(Color.rgb(145, 157, 170))
+            setTextColor(chromeColors.secondary)
             setPadding(0, 0, 0, dp(16))
         })
 
@@ -128,7 +138,7 @@ class WidgetConfigActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "WIDGET PREVIEW · SAMPLE DATA"
             textSize = 10f
-            setTextColor(Color.rgb(145, 157, 170))
+            setTextColor(chromeColors.secondary)
         }, params(0, 6))
         root.addView(previewCard, params(0, 14))
 
@@ -141,6 +151,12 @@ class WidgetConfigActivity : Activity() {
             WidgetPreferences.trackingMode(this, widgetId)
         )
         if (telemetryPreview == null) root.addView(section("SCREEN-TIME PERIOD", modeGroup), params(0, 10))
+        else {
+            val period = makeRadioGroup(listOf("Last 24 hours" to 1, "Last 7 days" to 7, "Last 30 days" to 30),
+                WidgetPreferences.telemetryPeriod(this, widgetId, if (previewKind == "charging") 30 else 1))
+            historyPeriodGroup = period
+            root.addView(section("HISTORY PERIOD", period), params(0, 10))
+        }
 
         themeGroup = addChoiceGroup("WIDGET THEME", SotTheme.choices, WidgetPreferences.theme(this, widgetId), root)
         accentGroup = addChoiceGroup("ACCENT COLOUR", listOf(
@@ -162,12 +178,12 @@ class WidgetConfigActivity : Activity() {
         glassFinishSection = section("LIQUID GLASS FINISH", glassFinishGroup)
         glassFinishSection.addView(TextView(this).apply {
             text = "Clear glass works best on dark wallpapers. Use smoked glass or higher opacity for more contrast. Launcher glass is translucent, not live wallpaper refraction."
-            textSize = 12f; setTextColor(Color.LTGRAY)
+            textSize = 12f; setTextColor(chromeColors.secondary)
         })
         root.addView(glassFinishSection, params(0, 10))
         typographyGroup = addChoiceGroup("METRIC TYPOGRAPHY",listOf(
             "Classic · medium sans" to WidgetPreferences.TYPE_CLASSIC,
-            "Editorial · light sans" to WidgetPreferences.TYPE_EDITORIAL,
+            "Editorial · refined sans" to WidgetPreferences.TYPE_EDITORIAL,
             "Digital · monospaced" to WidgetPreferences.TYPE_DIGITAL
         ),WidgetPreferences.typography(this,widgetId),root)
 
@@ -178,15 +194,15 @@ class WidgetConfigActivity : Activity() {
         showBatteryToggle = CheckBox(this).apply {
             text = "Show battery and charging details"
             textSize = 13f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            setTextColor(chromeColors.primary)
+            buttonTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
             isChecked = WidgetPreferences.showBattery(this@WidgetConfigActivity, widgetId)
         }
         showRingToggle = CheckBox(this).apply {
             text = "Show daily goal visualization"
             textSize = 13f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            setTextColor(chromeColors.primary)
+            buttonTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
             isChecked = WidgetPreferences.showRing(this@WidgetConfigActivity, widgetId)
         }
         visibility.addView(showBatteryToggle)
@@ -199,7 +215,7 @@ class WidgetConfigActivity : Activity() {
         }
         opacityLabel = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.WHITE)
+            setTextColor(chromeColors.primary)
             fontFeatureSettings = "tnum"
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
@@ -207,8 +223,8 @@ class WidgetConfigActivity : Activity() {
             contentDescription = "Widget background opacity"
             max = 65
             progress = WidgetPreferences.opacity(this@WidgetConfigActivity, widgetId) - 35
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+            progressTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
         }
         opacityLabel.text = "Background opacity · \${opacitySlider.progress + 35}%"
         opacitySlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -235,7 +251,7 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.dashboardFocus(this,widgetId))
             dashboardFocusGroup=group
             val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; addView(group) }
-            dashboardFocusLabel=TextView(this).apply { textSize=12f; setTextColor(Color.LTGRAY) }
+            dashboardFocusLabel=TextView(this).apply { textSize=12f; setTextColor(chromeColors.secondary) }
                 .also { content.addView(it) }
             root.addView(section("EXPANDED DASHBOARD CONTENT",content),params(0,10))
             group.setOnCheckedChangeListener { _,_ -> renderPreview() }
@@ -249,7 +265,8 @@ class WidgetConfigActivity : Activity() {
             art.addView(group)
             chargingArtToggle = CheckBox(this).apply {
                 text = "Show charging artwork when expanded"
-                setTextColor(Color.WHITE)
+                setTextColor(chromeColors.primary)
+                buttonTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
                 textSize = 13f
                 isChecked = WidgetPreferences.showChargingArtwork(this@WidgetConfigActivity, widgetId)
             }.also { art.addView(it) }
@@ -259,7 +276,7 @@ class WidgetConfigActivity : Activity() {
             }.also { art.addView(it, LinearLayout.LayoutParams(-1, dp(180))) }
             art.addView(TextView(this).apply {
                 text = "Sample preview · artwork appears only when the launcher supplies enough space. Tap the widget artwork to open its full-screen style."
-                setTextColor(Color.LTGRAY); textSize = 12f
+                setTextColor(chromeColors.secondary); textSize = 12f
             })
             root.addView(section("CHARGING WIDGET STYLE", art), params(0, 12))
             group.setOnCheckedChangeListener { _, _ -> renderPreview() }
@@ -280,9 +297,10 @@ class WidgetConfigActivity : Activity() {
             text = "SAVE WIDGET"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(3, 15, 20))
+            setTextColor(if (androidx.core.graphics.ColorUtils.calculateContrast(Color.BLACK, chromeAccent) >=
+                androidx.core.graphics.ColorUtils.calculateContrast(Color.WHITE, chromeAccent)) Color.BLACK else Color.WHITE)
             background = GradientDrawable().apply {
-                setColor(Color.rgb(0, 217, 245))
+                setColor(chromeAccent)
                 cornerRadius = dp(14).toFloat()
             }
             minHeight = dp(50)
@@ -300,6 +318,10 @@ class WidgetConfigActivity : Activity() {
                 WidgetPreferences.setTypography(this@WidgetConfigActivity,widgetId,selected(typographyGroup,WidgetPreferences.TYPE_CLASSIC))
                 WidgetPreferences.setShowBattery(this@WidgetConfigActivity, widgetId, showBatteryToggle.isChecked)
                 WidgetPreferences.setShowRing(this@WidgetConfigActivity, widgetId, showRingToggle.isChecked)
+                historyPeriodGroup?.let { group ->
+                    WidgetPreferences.setTelemetryPeriod(this@WidgetConfigActivity, widgetId,
+                        selected(group, if (previewKind == "charging") 30 else 1))
+                }
                 dashboardFocusGroup?.let { WidgetPreferences.setDashboardFocus(this@WidgetConfigActivity,widgetId,selected(it,0)) }
                 chargingStyleGroup?.let { group ->
                     WidgetPreferences.setChargingStyle(this@WidgetConfigActivity, widgetId,
@@ -316,20 +338,31 @@ class WidgetConfigActivity : Activity() {
                 finish()
             }
         }
-        root.addView(saveButton, params(0, 0))
-
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(chromeColors.panel)
+            addView(saveButton, params(0, 0))
+        }
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(chromeColors.canvas)
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(footer, LinearLayout.LayoutParams(-1, -2))
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(shell) { view, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
                 androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        setContentView(scroll)
+        setContentView(shell)
+        androidx.core.view.ViewCompat.requestApplyInsets(shell)
     }
 
     private fun makeRadioGroup(choices: List<Pair<String, Int>>, selected: Int): RadioGroup {
@@ -340,8 +373,9 @@ class WidgetConfigActivity : Activity() {
                 tag = value
                 text = label
                 textSize = 13f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(0, 217, 245))
+                setTextColor(chromeColors.primary)
+                buttonTintList = android.content.res.ColorStateList.valueOf(chromeAccent)
+                minHeight = dp(44)
                 setPadding(0, dp(3), 0, dp(3))
             })
         }
@@ -365,16 +399,16 @@ class WidgetConfigActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(13, 18, 25))
+                setColor(chromeColors.panel)
                 cornerRadius = dp(17).toFloat()
-                setStroke(dp(1), Color.rgb(34, 45, 58))
+                setStroke(dp(1), chromeColors.border)
             }
         }
         container.addView(TextView(this).apply {
             text = title
             textSize = 10f
             letterSpacing = 0.12f
-            setTextColor(Color.rgb(0, 217, 245))
+            setTextColor(chromeAccent)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(7))
         })

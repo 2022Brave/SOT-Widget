@@ -45,7 +45,18 @@ class WidgetPlacementTest {
             shadowOf(manager).addBoundWidget(id, AppWidgetProviderInfo().apply { provider = component })
             controller.setup()
             val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-            root.descendants.filterIsInstance<Button>().single { it.text == "SAVE WIDGET" }.performClick()
+            val save = root.descendants.filterIsInstance<Button>().single { it.text == "SAVE WIDGET" }
+            val footer = save.parent as android.widget.LinearLayout
+            val shell = footer.parent as android.widget.LinearLayout
+            assertTrue(shell.getChildAt(0) is android.widget.ScrollView)
+            assertEquals(footer, shell.getChildAt(1))
+            val telemetry = receiver == BatteryInsightsWidgetProvider::class.java || receiver == ChargingInsightsWidgetProvider::class.java
+            if (telemetry) {
+                root.descendants.filterIsInstance<android.widget.RadioButton>()
+                    .single { it.text == "Last 7 days" }.performClick()
+            }
+            save.performClick()
+            if (telemetry) assertEquals(7, WidgetPreferences.telemetryPeriod(app, id))
             val result = shadowOf(activity)
             assertEquals(Activity.RESULT_OK, result.resultCode)
             assertEquals(id, result.resultIntent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
@@ -54,7 +65,6 @@ class WidgetPlacementTest {
             assertArrayEquals(intArrayOf(id), update.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS))
             shadowOf(Looper.getMainLooper()).idle()
             val rendered = shadowOf(manager).getViewFor(id)
-            val telemetry = receiver == BatteryInsightsWidgetProvider::class.java || receiver == ChargingInsightsWidgetProvider::class.java
             assertEquals(receiver.simpleName, if (telemetry) R.id.telemetry_root else R.id.widget_root, rendered.id)
             if (telemetry) {
                 assertEquals(if (receiver == BatteryInsightsWidgetProvider::class.java) "BATTERY INSIGHTS" else "CHARGING LIVE",
