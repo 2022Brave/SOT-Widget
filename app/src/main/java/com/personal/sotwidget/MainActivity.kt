@@ -76,7 +76,7 @@ class MainActivity : Activity() {
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
     private var lastDisplayPolicyAt = 0L
-    private var lastWidgetChargeKey: Triple<Int, Int, Int>? = null
+    private var lastWidgetChargeKey: ChargeObservationWindow.PresentationKey? = null
     private val exportRequestCode = 7101
     private var previousInteractive: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         screenResumed = true
-        chargeEvents.reset(BatteryMonitor.read(this))
+        chargeEvents.reset(ChargeTracker.presentationSnapshot(this, BatteryMonitor.read(this)))
         if (ChargingExperience.soundEnabled(this)) chargeSounds = runCatching { ChargingSounds(this) }.getOrNull()
         DisplayRefreshPolicy.apply(this)
         lastDisplayPolicyAt=android.os.SystemClock.elapsedRealtime()
@@ -716,7 +716,7 @@ class MainActivity : Activity() {
         content.addView(reading, params(8, 0))
         val visual = ChargingVisual(this, themeColors(), readableAccent()).apply {
             setStyle(selectedStyle)
-            setReading(ChargingReading.from(BatteryMonitor.read(this@MainActivity)))
+            setReading(ChargingReading.from(ChargeTracker.presentationSnapshot(this@MainActivity, BatteryMonitor.read(this@MainActivity))))
             setForeground(true)
             setShowcase(true)
         }
@@ -782,7 +782,7 @@ class MainActivity : Activity() {
     }
 
     private fun chargingPage() {
-        val s = BatteryMonitor.read(this)
+        val s = ChargeTracker.presentationSnapshot(this, BatteryMonitor.read(this))
         val live = card()
         live.addView(text("LIVE CHARGING SESSION", 10, muted(), true))
         val visual = ChargingVisual(this, themeColors(), readableAccent()).apply {
@@ -814,8 +814,12 @@ class MainActivity : Activity() {
         metricPair(live, "Battery voltage", "charge_voltage", "Reported net battery current", "charge_current")
         live.addView(text("—",12,muted(),false).apply { tag="charge_sensor_note" },params(4,4))
         live.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(6,4))
-        metric(live, s.source, "Detected power source", 17, primary(), "charge_source")
+        metric(live, if (s.observationAvailable) s.source else "Unavailable", "Detected power source", 17, primary(), "charge_source")
         host.addView(live, params(0, 12))
+        val observation = card()
+        observation.addView(text("BACKGROUND CHARGE OBSERVATION", 10, muted(), true))
+        chargeObservationControls(observation)
+        host.addView(observation, params(0, 12))
         val records = card()
         records.addView(text("PERSONAL RECORDS", 10, muted(), true))
         metric(records, "—", "Highest validated battery-side peak", 25, accent(), "peak_ever")
@@ -868,11 +872,11 @@ class MainActivity : Activity() {
             history.addView(InteractiveTrendView(this, recentSessions.asReversed().map { session ->
                 TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts.takeIf { it > 0f },
                     if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Unavailable",
-                    SotCalculator.formattedTime(session.durationMs) + " · " + session.startLevel + "% → " + session.endLevel + "%")
+                    SotCalculator.formattedTime(session.durationMs) + " · " + session.levelTransitionLabel)
             }, themeColors(), readableAccent()), params(10, 6))
         }
         if (recentSessions.isNotEmpty() && recentSessions.none { it.peakWatts > 0f }) {
-            history.addView(text("No valid power peaks in these sessions. Recorded battery-level gains are shown below.", 12, muted(), false), params(8, 4))
+            history.addView(text("No valid power peaks in these sessions. Recorded battery-level endpoints are shown when available.", 12, muted(), false), params(8, 4))
         }
         val maxPeak = (recentSessions.maxOfOrNull { it.peakWatts } ?: 1f).coerceAtLeast(1f)
         recentSessions.forEach { session ->
@@ -883,7 +887,7 @@ class MainActivity : Activity() {
             }
             row.addView(text(
                 (if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Power unavailable") + "   ·   " +
-                    date + "   ·   " + session.startLevel + "% → " + session.endLevel + "%",
+                    date + "   ·   " + session.levelTransitionLabel,
                 12, primary(), true
             ))
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -1052,16 +1056,63 @@ class MainActivity : Activity() {
         host.addView(discharge)
     }
 
+    private fun chargeObservationControls(body: LinearLayout) {
+        body.addView(text("Optional background capture for your next charging test. Up to two hours, with a visible notification and Stop action. No wake lock, polling loop or auto-start; Android can still defer or stop observation.", 12, muted(), false), params(5, 5))
+        body.addView(text("—", 14, primary(), true).apply { tag = "observation_status" }, params(5, 3))
+        body.addView(action("Start observation") {
+            if (!screenResumed) return@action
+            if (ChargeObservationService.isActive()) {
+                stopService(Intent(this, ChargeObservationService::class.java))
+            } else if (!ChargeObservationService.notificationsAllowed(this)) {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7102)
+                } else openObservationNotificationSettings()
+            } else {
+                ChargeObservationService.requestStart(this)
+            }
+            refreshChargeObservationControls()
+        }.apply { tag = "observation_action" }, params(3, 3))
+        body.addView(action("Notification settings") { openObservationNotificationSettings() }.apply {
+            tag = "observation_notification_settings"
+        }, params(3, 0))
+        refreshChargeObservationControls()
+    }
+
+    private fun openObservationNotificationSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }.onFailure { Toast.makeText(this, "Open Android app notification settings.", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun refreshChargeObservationControls() {
+        if (!::host.isInitialized) return
+        val state = host.findViewWithTag<TextView>("observation_status") ?: return
+        val active = ChargeObservationService.isActive()
+        val allowed = ChargeObservationService.notificationsAllowed(this)
+        val remaining = ChargeObservationService.remainingMinutes()
+        val next = when {
+            active -> "Monitoring · up to $remaining min left"
+            !allowed -> "Notifications required for visible monitoring"
+            else -> ChargeObservationService.failureMessage ?: "Inactive · scheduled observation is best-effort"
+        }
+        if (state.text.toString() != next) state.text = next
+        put("observation_action", if (active) "Stop observation" else if (!allowed) "Enable monitoring notifications" else "Start 2-hour observation")
+        host.findViewWithTag<View>("observation_notification_settings")?.visibility =
+            if (!allowed) View.VISIBLE else View.GONE
+    }
+
     private fun settingsPage() {
         val tracking = settingsSection("SCREEN-TIME TRACKING", true) { body ->
             option(body, "Since midnight", WidgetPreferences.SINCE_MIDNIGHT)
             option(body, "Since phone restart", WidgetPreferences.SINCE_RESTART)
             option(body, "Since last charge", WidgetPreferences.SINCE_FULL_CHARGE)
-            body.addView(text("A charge period ends as soon as charging stops or the cable is disconnected. Even a brief top-up starts a fresh period.", 11, muted(), false).apply {
+            body.addView(text("Since-last-charge screen time starts after observed physical unplugging. Full or paused charging while connected does not reset it. Unattended connections can be missed.", 11, muted(), false).apply {
                 setPadding(dp(4), dp(8), dp(4), 0)
             })
         }
         host.addView(tracking, params(0, 10))
+        host.addView(settingsSection("BACKGROUND CHARGE OBSERVATION", false) { chargeObservationControls(it) }, params(0, 10))
         val goal = settingsSection("DAILY SCREEN-TIME GOAL", false) { body ->
             body.addView(text("Current goal · " + WidgetPreferences.goalLabel(this), 14, primary(), true))
             listOf(60, 120, 180, 240, 360, 480, 600, 720).forEach { minutes ->
@@ -1600,8 +1651,8 @@ class MainActivity : Activity() {
                     add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Validated peak battery-side power",
                         if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
                         "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
-                            "; start=" + (session.startLevel.takeIf { it in 0..100 }?.let { "$it%" } ?: "Unavailable") +
-                            "; end=" + (session.endLevel.takeIf { it in 0..100 }?.let { "$it%" } ?: "Unavailable") +
+                            "; start=" + ChargeSession.levelLabel(session.startLevel) +
+                            "; end=" + ChargeSession.levelLabel(session.endLevel) +
                             "; legacyUnverifiedPeak=" + (session.legacyPeakWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable") +
                             "; observedCounterChange=" + (session.chargeGainMah?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable") +
                             "; observedLevelRate=" + (session.observedRate?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: "Unavailable"))
@@ -1648,8 +1699,10 @@ class MainActivity : Activity() {
 
     private fun csvEscape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
 
-    private fun refreshValues(b: BatterySnapshot = BatteryMonitor.read(this)) {
+    private fun refreshValues(raw: BatterySnapshot = BatteryMonitor.read(this)) {
         if (!::host.isInitialized) return
+        val b = ChargeTracker.presentationSnapshot(this, raw)
+        refreshChargeObservationControls()
         if (screenResumed) {
             val event = chargeEvents.update(b)
             if (event != null) {
@@ -1689,8 +1742,8 @@ class MainActivity : Activity() {
             lastDisplayPolicyAt=displayNow
             DisplayRefreshPolicy.apply(this)
         }
-        val widgetChargeKey = Triple(b.plugged, b.status, b.level)
-        if (b.observationAvailable && (widgetChargeKey != lastWidgetChargeKey || now - lastWidgetRefreshAt >= 30_000L)) {
+        val widgetChargeKey = ChargeObservationWindow.PresentationKey.from(b)
+        if (widgetChargeKey != lastWidgetChargeKey || (b.observationAvailable && now - lastWidgetRefreshAt >= 30_000L)) {
             lastWidgetChargeKey = widgetChargeKey
             lastWidgetRefreshAt = now
             WidgetUpdater.refresh(this)
@@ -1756,7 +1809,7 @@ class MainActivity : Activity() {
         })
         put("charge_gain", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
         put("charge_counter_gain", ChargeTracker.sessionChargeGainMah(this, b)?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable")
-        put("charge_rate", ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Collecting readings…" else "No active session")
+        put("charge_rate", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Collecting readings…" else "No active session")
         put("charge_count", ChargeTracker.sessionCount(this).toString())
         put("peak_charger", ChargeTracker.peakCharger(this))
         put("charge_source", if (b.observationAvailable) b.source else "Unavailable")
