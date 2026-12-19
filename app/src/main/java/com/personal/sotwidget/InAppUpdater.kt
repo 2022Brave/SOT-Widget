@@ -26,8 +26,23 @@ data class UpdateDownloadState(
     val status: Int,
     val progress: Int,
     val downloadedBytes: Long,
-    val totalBytes: Long
-)
+    val totalBytes: Long,
+    val reason: Int = 0
+) {
+    val hasKnownTotal: Boolean get() = totalBytes > 0L
+    val boundedProgress: Int get() = progress.coerceIn(0, 100)
+    val activeTitle: String get() = when (status) {
+        DownloadManager.STATUS_PENDING -> "Update queued"
+        DownloadManager.STATUS_PAUSED -> when (reason) {
+            DownloadManager.PAUSED_WAITING_TO_RETRY -> "Download paused · retrying"
+            DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Download paused · waiting for network"
+            DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Download paused · waiting for Wi-Fi"
+            else -> "Download paused"
+        }
+        DownloadManager.STATUS_RUNNING -> if (hasKnownTotal) "Downloading update · $boundedProgress%" else "Downloading update"
+        else -> "Download status unavailable"
+    }
+}
 
 object UpdateManager {
     private const val RELEASE_URL = "https://api.github.com/repos/2022Brave/SOT-Widget/releases/latest"
@@ -134,8 +149,9 @@ object UpdateManager {
             val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
             val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
             val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            val progress = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
-            return UpdateDownloadState(status, progress, downloaded, total)
+            val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            val progress = if (total > 0L) ((downloaded.coerceIn(0L, total).toDouble() / total) * 100.0).toInt().coerceIn(0, 100) else 0
+            return UpdateDownloadState(status, progress, downloaded, total, reason)
         }
     }
 
