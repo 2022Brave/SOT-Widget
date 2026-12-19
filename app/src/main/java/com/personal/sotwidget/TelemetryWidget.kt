@@ -83,7 +83,7 @@ object TelemetryWidget {
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
-            if (!isCharging) level else if (powerAvailable) number(reading.watts ?: 0f, "%.1f W") else level
+            if (!isCharging) level else reading.watts?.let { number(it, "%.1f W") } ?: "—"
         } else level)
         views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
             WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),
