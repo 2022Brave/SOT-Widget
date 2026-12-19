@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private var cachedBootSot = 0L
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
+    private var lastDisplayPolicyAt = 0L
     private var lastWidgetChargeKey: Triple<Int, Int, Int>? = null
     private val exportRequestCode = 7101
     private var previousInteractive: Boolean? = null
@@ -150,6 +151,7 @@ class MainActivity : Activity() {
         chargeEvents.reset(BatteryMonitor.read(this))
         if (ChargingExperience.soundEnabled(this)) chargeSounds = runCatching { ChargingSounds(this) }.getOrNull()
         DisplayRefreshPolicy.apply(this)
+        lastDisplayPolicyAt=android.os.SystemClock.elapsedRealtime()
         previousInteractive = null
         sotReconciledAt = 0L
         ChargeTracker.syncChargingState(this)
@@ -1132,7 +1134,7 @@ class MainActivity : Activity() {
                     showTab()
                 }
             }
-            body.addView(text("Balanced limits full-screen drawing to 60 fps; efficiency mode uses 30 fps. Display-rate mode follows supported refresh rates up to 144 fps. Dashboard artwork is capped at 30 fps. Severe heat or battery saver stops continuous charging motion.", 11, muted(), false), params(5,8))
+            body.addView(text("Balanced limits full-screen drawing to 60 fps; efficiency mode uses 30 fps. Display-rate mode follows supported refresh rates up to 240 fps. Dashboard artwork is capped at 30 fps. Severe heat or battery saver stops continuous charging motion.", 11, muted(), false), params(5,8))
             separator(body)
             val highest = DisplayRefreshPolicy.prefersHighest(this)
             settingChoice(body, "Highest available refresh rate", highest) {
@@ -1148,7 +1150,7 @@ class MainActivity : Activity() {
             val info = DisplayRefreshPolicy.snapshot(this)
             body.addView(text("Reported display rate: " + info.currentLabel +
                 " · Highest reported at current resolution: " + info.maximumLabel, 12, primary(), false), params(10, 4))
-            body.addView(text("Android and the phone manufacturer control the final refresh rate. Battery saver, thermal limits and per-app display settings may override requests. Animations follow the system motion preference.", 11, muted(), false))
+            body.addView(text("Android controls the actual refresh rate. When battery saver, moderate thermal pressure or reduced motion is active, the app releases its maximum-rate request. Animations follow the system motion preference.", 11, muted(), false))
         }
         host.addView(displaySettings, params(0, 10))
         val diagnostics=settingsSection("PERFORMANCE DIAGNOSTICS",false) { body ->
@@ -1652,6 +1654,11 @@ class MainActivity : Activity() {
             "   ·   " + if (b.level >= 0) b.level.toString() + "%" else "Level unavailable"
         val allowed = SotCalculator.hasUsageAccess(this)
         val now = System.currentTimeMillis()
+        val displayNow=android.os.SystemClock.elapsedRealtime()
+        if(screenResumed && displayNow-lastDisplayPolicyAt>=15_000L) {
+            lastDisplayPolicyAt=displayNow
+            DisplayRefreshPolicy.apply(this)
+        }
         val widgetChargeKey = Triple(b.plugged, b.status, b.level)
         if (b.observationAvailable && (widgetChargeKey != lastWidgetChargeKey || now - lastWidgetRefreshAt >= 30_000L)) {
             lastWidgetChargeKey = widgetChargeKey

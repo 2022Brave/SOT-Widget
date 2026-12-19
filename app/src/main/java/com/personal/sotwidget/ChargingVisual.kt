@@ -14,6 +14,21 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
     private val clip = Path()
     private val rect = RectF()
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    // These materials are reusable across every frame and recreated only when the
+    // theme/artist palette changes (one renderer per view or static widget artwork).
+    private inner class Materials(val hue: Int, val complete: Boolean) {
+        val glass by lazy { LinearGradient(18f,18f,202f,202f,intArrayOf(colors.panel,alpha(hue,.18f),colors.panel),null,Shader.TileMode.CLAMP) }
+        val glow by lazy { RadialGradient(110f,115f,83f,intArrayOf(alpha(hue,.32f),Color.TRANSPARENT),null,Shader.TileMode.CLAMP) }
+        val orbit by lazy { SweepGradient(110f,110f,if(complete) intArrayOf(hue,0xFFB8FFE1.toInt(),hue) else intArrayOf(hue,0xFF81A8FA.toInt(),0xFFA78BFA.toInt(),hue),null) }
+        val fluid by lazy { LinearGradient(61f,20f,159f,198f,intArrayOf(alpha(hue,.91f),alpha(hue,.38f)),null,Shader.TileMode.CLAMP) }
+        val crystal by lazy { LinearGradient(32f,65f,184f,140f,intArrayOf(0xFFE7F8FF.toInt(),hue,0xFF30465F.toInt(),0xFFB9B2F2.toInt(),0xFFF4FAFF.toInt()),floatArrayOf(0f,.24f,.5f,.75f,1f),Shader.TileMode.CLAMP) }
+        val prism by lazy { LinearGradient(0f,40f,220f,180f,intArrayOf(0xFF7065C5.toInt(),hue,0xFFDAF8FF.toInt(),0xFFBA83E9.toInt(),0xFF4479D3.toInt()),null,Shader.TileMode.CLAMP) }
+        val core by lazy { LinearGradient(24f,22f,196f,194f,intArrayOf(0xFFDAF6FF.toInt(),hue,0xFF334E97.toInt()),null,Shader.TileMode.CLAMP) }
+        val coreRim by lazy { SweepGradient(110f,108f,intArrayOf(hue,0xFFE8FAFF.toInt(),0xFFAA88E9.toInt(),hue),null) }
+    }
+    private val normal by lazy { Materials(accent, false) }
+    private val completed by lazy { Materials(0xFF34D399.toInt(), true) }
+    private val crystalMatrix = Matrix()
     private fun stroke(color: Int, width: Float) {
         p.shader = null; p.color = color; p.style = Paint.Style.STROKE; p.strokeWidth = width; p.strokeCap = Paint.Cap.ROUND
     }
@@ -39,22 +54,24 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
         val progress = if (reading.level in 0..100) reading.level / 100f else 0f
         val active = reading.state == ChargingState.CHARGING
         val full = reading.state == ChargingState.FULL
-        val hue = if (full) 0xFF34D399.toInt() else accent
+        val material = if (full) completed else normal
+        val hue = material.hue
         val amount = if (active) energy else 0f
         when (style) {
             ChargingStyle.WIDGET_PULSE -> {
                 // A restrained, softly illuminated widget-like card with a real level arc.
                 fill(colors.panel); rect.set(18f,18f,202f,202f)
-                p.shader = LinearGradient(18f,18f,202f,202f,intArrayOf(colors.panel,alpha(hue,.14f),colors.panel),null,Shader.TileMode.CLAMP)
+                p.shader = material.glass
                 c.drawRoundRect(rect,42f,42f,p); p.shader=null
                 stroke(colors.border,1.2f); c.drawRoundRect(rect,42f,42f,p)
-                fill(Color.TRANSPARENT)
-                p.shader=RadialGradient(110f,115f,83f,intArrayOf(alpha(hue,.14f+amount*.15f),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
+                fill(Color.WHITE)
+                p.shader=material.glow
+                p.alpha=(128+amount*110).toInt()
                 c.drawCircle(110f,110f,84f,p)
                 stroke(colors.border,9f); rect.set(38f,38f,182f,182f); c.drawArc(rect,0f,360f,false,p)
                 if (progress>0f) {
                     stroke(hue,9f)
-                    p.shader=SweepGradient(110f,110f,intArrayOf(hue,0xFF81A8FA.toInt(),0xFFA78BFA.toInt(),hue),null)
+                    p.shader=material.orbit
                     c.drawArc(rect,-90f,360f*progress,false,p)
                 }
                 if (active) {
@@ -66,6 +83,7 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                         c.drawCircle(110f+83f*cos(angle),110f+83f*sin(angle),2.8f,p)
                     }
                 }
+                stroke(alpha(Color.WHITE,.25f),1.2f); rect.set(22f,22f,198f,198f); c.drawArc(rect,204f,57f,false,p)
                 bolt(c,110f,73f,21f,hue)
                 label(c,reading.levelText,110f,116f,39f,colors.primary,133f)
                 label(c,reading.powerText,110f,139f,13f,colors.primary,129f)
@@ -74,6 +92,8 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                 // Segmented automotive instrument cluster. Segments measure battery level only.
                 val performance = if (full) hue else 0xFFB7F34C.toInt()
                 fill(colors.panel); rect.set(12f,17f,208f,203f); c.drawRoundRect(rect,22f,22f,p)
+                stroke(colors.border,1.5f); c.drawRoundRect(rect,22f,22f,p)
+                stroke(alpha(performance,.45f),1.2f); c.drawLine(66f,29f,154f,29f,p)
                 rect.set(26f,26f,194f,194f)
                 for (i in 0 until 30) {
                     val filled = progress*30f-i
@@ -88,7 +108,7 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                 bolt(c,110f,65f,22f,performance)
                 label(c,reading.levelText,110f,113f,39f,colors.primary)
                 label(c,reading.powerText,110f,137f,14f,colors.primary,144f)
-                label(c,"ENERGY",110f,169f,10f,colors.secondary)
+                label(c,if(full) "COMPLETE" else "BATTERY LEVEL",110f,169f,10f,colors.secondary)
             }
             ChargingStyle.LIQUID_ENERGY -> {
                 rect.set(61f,20f,159f,198f)
@@ -105,7 +125,16 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                         path.lineTo(x,y)
                     }
                     path.lineTo(159f,198f); path.close()
-                    fill(hue); p.shader=LinearGradient(61f,20f,159f,198f,intArrayOf(alpha(hue,.72f),alpha(hue,.28f)),null,Shader.TileMode.CLAMP)
+                    fill(Color.WHITE); p.shader=material.fluid
+                    c.drawPath(path,p)
+                    // Reflect the actual liquid boundary; no extra animated fill.
+                    stroke(alpha(Color.WHITE,.7f),1.1f)
+                    path.reset()
+                    for(i in 0..48) {
+                        val x=61f+i*98f/48
+                        val y=surface+sin(i/48f*2f*PI+phase*2*PI).toFloat()*amp
+                        if(i==0) path.moveTo(x,y) else path.lineTo(x,y)
+                    }
                     c.drawPath(path,p)
                     if(active && progress>.07f) for(i in 0..4) {
                         val frac=(phase+i*.19f)%1f
@@ -115,6 +144,8 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                 }
                 c.restore()
                 stroke(alpha(hue,.8f),2f); c.drawRoundRect(rect,28f,28f,p)
+                stroke(alpha(Color.WHITE,.35f),2.4f); c.drawLine(70f,40f,70f,70f,p)
+                c.drawLine(150f,150f,150f,175f,p)
                 fill(colors.secondary); c.drawRoundRect(92f,10f,128f,17f,3.5f,3.5f,p)
                 // Dark backing keeps the real reading legible on the fill.
                 fill(colors.panel); c.drawRoundRect(68f,77f,152f,137f,13f,13f,p)
@@ -130,9 +161,9 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                 val numeral=reading.levelText
                 val textWidth=p.measureText(numeral)
                 if(textWidth>186f) p.textSize*=186f/textWidth
-                p.shader=LinearGradient(32f,65f+sweep*9f,184f,140f+sweep*9f,
-                    intArrayOf(0xFFE7F8FF.toInt(),hue,0xFF30465F.toInt(),0xFFB9B2F2.toInt(),0xFFF4FAFF.toInt()),
-                    floatArrayOf(0f,.24f,.5f,.75f,1f),Shader.TileMode.CLAMP)
+                crystalMatrix.setTranslate(0f,sweep*9f)
+                material.crystal.setLocalMatrix(crystalMatrix)
+                p.shader=material.crystal
                 c.drawText(numeral,110f,132f,p)
                 stroke(0xAAEAF8FF.toInt(),.8f); c.drawText(numeral,110f,132f,p)
                 if(active) for(i in 0..5) {
@@ -141,10 +172,11 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                     c.drawCircle(32f+i*30f,62f-f*30f,1.8f+i%2,p)
                 }
                 label(c,reading.powerText,110f,160f,15f,colors.primary)
+                stroke(alpha(hue,.38f),1.2f); c.drawLine(30f,53f,49f,35f,p); c.drawLine(171f,185f,190f,166f,p)
                 label(c,"CRYSTAL",110f,43f,10f,colors.secondary)
             }
             ChargingStyle.PRISM_FLOW -> {
-                // Layered ribbons respond to actual charging state and measured power.
+                // Layered decorative ribbons respond to charging state, not wattage.
                 fill(colors.panel); rect.set(10f,12f,210f,208f); c.drawRoundRect(rect,34f,34f,p)
                 clip.reset(); clip.addRoundRect(rect,34f,34f,Path.Direction.CW)
                 c.save(); c.clipPath(clip)
@@ -157,14 +189,13 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                         if(i==0) path.moveTo(x,y) else path.lineTo(x,y)
                     }
                     stroke(hue,16f-band*2f)
-                    p.shader=LinearGradient(0f,40f,220f,180f,
-                        intArrayOf(0xFF7065C5.toInt(),hue,0xFFDAF8FF.toInt(),0xFFBA83E9.toInt(),0xFF4479D3.toInt()),
-                        null,Shader.TileMode.CLAMP)
+                    p.shader=material.prism
                     c.drawPath(path,p)
                     stroke(0xBBD8F8FF.toInt(),.7f); c.drawPath(path,p)
                 }
                 c.restore()
                 fill(colors.panel); c.drawRoundRect(47f,65f,173f,154f,22f,22f,p)
+                stroke(alpha(hue,.48f),1.1f); c.drawRoundRect(47f,65f,173f,154f,22f,22f,p)
                 label(c,reading.levelText,110f,111f,42f,colors.primary,116f)
                 label(c,reading.powerText,110f,135f,13f,colors.primary,112f)
                 label(c,"PRISM FLOW",110f,38f,10f,colors.secondary)
@@ -184,16 +215,16 @@ internal class ChargeArtwork(private val colors: SotTheme.Colors, private val ac
                         path.lineTo(x,surface+wave)
                     }
                     path.lineTo(196f,194f); path.close()
-                    fill(hue); p.shader=LinearGradient(24f,22f,196f,194f,
-                        intArrayOf(0xFFDAF6FF.toInt(),hue,0xFF334E97.toInt()),null,Shader.TileMode.CLAMP)
+                    fill(Color.WHITE); p.shader=material.core
                     c.drawPath(path,p)
                 }
                 c.restore()
                 stroke(hue,2f)
-                p.shader=SweepGradient(110f,108f,intArrayOf(hue,0xFFE8FAFF.toInt(),0xFFAA88E9.toInt(),hue),null)
+                p.shader=material.coreRim
                 c.drawCircle(110f,108f,radius,p)
                 stroke(0xAAFFFFFF.toInt(),2f); rect.set(32f,30f,188f,186f); c.drawArc(rect,208f,55f,false,p)
                 fill(colors.panel); c.drawRoundRect(53f,73f,167f,145f,19f,19f,p)
+                stroke(alpha(hue,.5f),1f); c.drawRoundRect(53f,73f,167f,145f,19f,19f,p)
                 label(c,reading.levelText,110f,111f,37f,colors.primary,104f)
                 label(c,reading.powerText,110f,132f,12f,colors.primary,102f)
                 label(c,"LIQUID CORE",110f,211f,10f,colors.secondary)
@@ -214,14 +245,35 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     fun setShowcase(value: Boolean) {
         showcase=value
         diagnosticCounter=if(value && RenderDiagnostics.enabled(context)) RenderDiagnostics.Counter() else null
+        lastRenderPolicyAt=-1L
         invalidate()
     }
     fun diagnosticResult()=diagnosticCounter?.result()
-    private var started=0L
+    private var completionStarted=-1L
+    private var hasReading=false
+    private val completionPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
+    private val completionRect=RectF()
     private var pulseUntil=0L
     private var animationStarted=0L
     private var wasAnimating=false
     private var framePending=false
+    private var lastRenderPolicyAt=-1L
+    private var cachedHz=0
+    private var cachedRefresh=60f
+    private var cachedGpuEligible=false
+    private fun updateRenderPolicy(now: Long): Boolean {
+        if(lastRenderPolicyAt>=0L && now-lastRenderPolicyAt<500L) return false
+        lastRenderPolicyAt=now
+        val oldHz=cachedHz
+        val oldGpu=cachedGpuEligible
+        val thermal=runCatching { power.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_MODERATE)
+        cachedRefresh=display?.refreshRate ?: 60f
+        cachedHz=ChargingFramePolicy.targetHz(showcase,ChargingFramePolicy.mode(context),cachedRefresh,
+            thermal,power.isPowerSaveMode,MotionPolicy.enabled(context))
+        cachedGpuEligible=showcase && cachedHz>0 && GlassAppearance.enhanced(context) &&
+            thermal<PowerManager.THERMAL_STATUS_MODERATE
+        return oldHz!=cachedHz || oldGpu!=cachedGpuEligible
+    }
     private val frameCallback = Runnable {
         framePending=false
         if(foreground && isAttachedToWindow && isShown) invalidate()
@@ -232,51 +284,69 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     private val visibleRect=Rect()
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES }
-    fun setStyle(value: ChargingStyle) { style=value; updateDescription(); invalidate() }
+    fun setStyle(value: ChargingStyle) { if(style==value) return; style=value; wasAnimating=false; updateDescription(); invalidate() }
     fun setReading(value: ChargingReading) {
-        if (reading==value) return
+        if (hasReading && reading==value) return
         val old=reading.state
-        reading=value
-        if(old!=value.state) pulse()
+        val previouslyObserved=hasReading
+        reading=value; hasReading=true
+        if(previouslyObserved && old!=value.state) {
+            if(value.state==ChargingState.FULL && foreground) completionStarted=SystemClock.elapsedRealtime()
+            else completionStarted=-1L
+            pulse()
+        }
         updateDescription(); invalidate()
     }
     private fun updateDescription() { contentDescription="${style.label}. Battery ${reading.levelText}. ${reading.stateText}. ${reading.powerText}" }
     fun setForeground(value: Boolean) {
         if(foreground==value) return
         foreground=value
-        if(value) { started=SystemClock.elapsedRealtime(); invalidate() }
-        else { pulseUntil=0L; wasAnimating=false; cancelFrame(); invalidate() }
+        if(value) { lastRenderPolicyAt=-1L; invalidate() }
+        else { pulseUntil=0L; completionStarted=-1L; wasAnimating=false; cancelFrame(); invalidate() }
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
     fun refreshRenderPolicy() {
-        if(foreground && isShown && hasWindowFocus() && !framePending &&
-            (reading.state==ChargingState.CHARGING || SystemClock.elapsedRealtime()<pulseUntil)) invalidate()
+        if(!foreground || !isShown || !hasWindowFocus()) return
+        val now=SystemClock.elapsedRealtime()
+        val changed=updateRenderPolicy(now)
+        if(changed || cachedHz>0 && !framePending &&
+            (reading.state==ChargingState.CHARGING || now<pulseUntil || completionStarted>=0L && now-completionStarted<ChargingMotion.COMPLETION_MS)) invalidate()
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now=SystemClock.elapsedRealtime()
-        val thermal=runCatching { power.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-        val hz=ChargingFramePolicy.targetHz(showcase,ChargingFramePolicy.mode(context),
-            display?.refreshRate ?: 60f,thermal,power.isPowerSaveMode,MotionPolicy.enabled(context))
+        updateRenderPolicy(now)
+        val hz=cachedHz
         val animate=foreground && isShown && windowVisibility==VISIBLE && hasWindowFocus() &&
             getGlobalVisibleRect(visibleRect) && hz>0 &&
-            (reading.state==ChargingState.CHARGING || now<pulseUntil)
+            (reading.state==ChargingState.CHARGING || now<pulseUntil || completionStarted>=0L && now-completionStarted<ChargingMotion.COMPLETION_MS)
         if(animate && !wasAnimating) animationStarted=now
         wasAnimating=animate
-        val phase=if(animate) ((now-animationStarted).coerceAtLeast(0L)%2400L)/2400f else 0f
+        val phase=if(animate) ChargingMotion.phase(style, now-animationStarted) else 0f
         val entrance=if(animate) SpringMotion.progress(((now-animationStarted)/500f).coerceIn(0f,1f),SpringMotion.soft).coerceIn(0f,1f) else 0f
-        // Unknown watts never produce a fabricated numeric reading. Intensity is decorative, not a power scale.
-        val energy=if(animate && reading.state==ChargingState.CHARGING) (reading.watts?.div(40f)?.coerceIn(.2f,1f) ?: .3f)*entrance else 0f
+        // The decorative rhythm has no relationship to current, power or simulated rate.
+        val energy=ChargingMotion.intensity(reading.state,entrance,animate)
         val counter=diagnosticCounter
         val measure=counter!=null && animate
         val drawStart=if(measure) SystemClock.elapsedRealtimeNanos() else 0L
         val usedGpu=cinematic.drawIfSupported(canvas,width,height,style,reading,phase,energy,
-            showcase && hz>0 && GlassAppearance.enhanced(context) && thermal<PowerManager.THERMAL_STATUS_MODERATE)
+            cachedGpuEligible)
         if(!usedGpu) artwork.draw(canvas,width.toFloat(),height.toFloat(),style,reading,phase,energy)
+        if(animate && reading.state==ChargingState.FULL && completionStarted>=0L) {
+            ChargingMotion.completion(now-completionStarted)?.let { progress ->
+                val eased=1f-(1f-progress)*(1f-progress)
+                val side=min(width,height).toFloat()
+                val radius=side*(.43f+.05f*eased)
+                completionRect.set(width/2f-radius,height/2f-radius,width/2f+radius,height/2f+radius)
+                completionPaint.color=Color.argb(((1f-progress)*150f).toInt(),52,211,153)
+                completionPaint.strokeWidth=(side/220f)*(2.4f-1.4f*progress)
+                canvas.drawRoundRect(completionRect,side*.18f,side*.18f,completionPaint)
+            }
+        }
         if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu,hz) else counter?.pause()
         // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
         if(animate) {
-            if(hz >= (display?.refreshRate ?: 60f).toInt()) {
+            if(hz >= cachedRefresh.toInt()) {
                 cancelFrame(); postInvalidateOnAnimation()
             } else if(!framePending) {
                 framePending=true
@@ -287,11 +357,12 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if(!hasWindowFocus) { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
+        lastRenderPolicyAt=-1L
         invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if(isVisible) invalidate() else { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
     }
-    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; completionStarted=-1L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
 }

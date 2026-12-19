@@ -2,6 +2,7 @@ package com.personal.sotwidget
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.os.PowerManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
@@ -16,7 +17,8 @@ object MotionPolicy {
     fun setPrefersMotion(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
     }
-    fun enabled(context: Context) = prefersMotion(context) && ValueAnimator.areAnimatorsEnabled()
+    fun enabled(context: Context) = prefersMotion(context) && ValueAnimator.areAnimatorsEnabled() &&
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode != true
     fun reset(view: View) {
         view.animate().cancel()
         view.alpha = 1f; view.translationX = 0f; view.translationY = 0f

@@ -32,7 +32,8 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
             c.translate((w-side)/2f,(h-side)/2f)
             c.scale(side/220f,side/220f)
             val gpu=backend?:Backend().also { backend=it }
-            val shader=gpu.update(mode,reading,phase,energy,accent,materialBase)
+            val materialAccent=if(reading.state==ChargingState.FULL) 0xFF34D399.toInt() else accent
+            val shader=gpu.update(mode,reading,phase,energy,materialAccent,materialBase)
             paint.shader=shader
             box.set(8f,8f,212f,212f)
             c.drawRoundRect(box,34f,34f,paint)
@@ -55,7 +56,10 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
                 paint.color=materialBase
                 box.set(51f,76f,169f,143f)
                 c.drawRoundRect(box,20f,20f,paint)
-                label(c,reading.levelText,111f,36f,labelColor,112f)
+                // Reserve the central reading plate; the style label occupies its own top row.
+                paint.color=0xFF344957.toInt(); paint.style=Paint.Style.STROKE; paint.strokeWidth=1f
+                c.drawRoundRect(box,20f,20f,paint); paint.style=Paint.Style.FILL
+                label(c,reading.levelText,119f,39f,labelColor,106f)
             }
             fun plate(value:String,y:Float,size:Float,color:Int) {
                 paint.color=materialBase
@@ -72,6 +76,7 @@ internal class CinematicChargingArtwork(private val colors:SotTheme.Colors,priva
             return false
         } finally {
             paint.shader=null
+            paint.style=Paint.Style.FILL
             textPaint.shader=null
             textPaint.style=Paint.Style.FILL
             c.restoreToCount(save)
