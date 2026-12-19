@@ -2,6 +2,7 @@ package com.personal.sotwidget
 
 import android.app.Activity
 import android.content.Context
+import android.os.PowerManager
 import java.util.Locale
 
 /** A display-rate preference, never an override of OS or vendor display policy. */
@@ -39,8 +40,15 @@ object DisplayRefreshPolicy {
         }
     } catch (_: RuntimeException) { Snapshot(null, null) }
 
+    internal fun mayRequestMaximum(saver: Boolean, thermal: Int, motion: Boolean): Boolean =
+        !saver && thermal < PowerManager.THERMAL_STATUS_MODERATE && motion
+
     fun apply(activity: Activity) {
         if (!prefersHighest(activity)) { clear(activity); return }
+        val power=activity.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if(power==null || !mayRequestMaximum(power.isPowerSaveMode,
+            runCatching { power.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_MODERATE),
+            MotionPolicy.enabled(activity))) { clear(activity); return }
         try {
             val d = activity.display ?: return
             val current = d.mode

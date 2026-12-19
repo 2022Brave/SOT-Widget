@@ -52,6 +52,7 @@ class ChargingEvents {
     private var previous: ChargingState? = null
     fun reset(b: BatterySnapshot) { previous = ChargingReading.from(b).state }
     fun update(b: BatterySnapshot): ChargingEvent? {
+        if(!b.observationAvailable) return null
         val next = ChargingReading.from(b).state
         val old = previous
         previous = next
