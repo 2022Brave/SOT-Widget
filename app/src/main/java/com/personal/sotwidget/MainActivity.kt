@@ -826,7 +826,7 @@ class MainActivity : Activity() {
         records.addView(text("PERSONAL RECORDS", 10, muted(), true))
         metric(records, "—", "Highest validated battery-side peak", 25, accent(), "peak_ever")
         metric(records, "—", "Validated peak this session", 20, primary(), "peak_session")
-        metric(records, ChargeTracker.sessionCount(this).toString(), "Completed charge sessions", 18, primary(), "charge_count")
+        metric(records, ChargeTracker.sessionCount(this).toString(), "Recorded charge sessions", 18, primary(), "charge_count")
         metric(records, ChargeTracker.peakCharger(this), "Source associated with validated peak", 13, primary(), "peak_charger")
         ChargeTracker.legacyPeakEver(this)?.let {
             records.addView(text(String.format(Locale.US, "Earlier recorded peak: %.1f W · unverified", it),
@@ -859,22 +859,23 @@ class MainActivity : Activity() {
         host.addView(profiles, params(0, 12))
         host.addView(rangeControls(chargeRange) { chargeRange = it; showTab() }, params(0, 12))
         val history = card()
-        history.addView(text("COMPLETED CHARGING SESSIONS", 10, muted(), true))
+        history.addView(text("RECORDED CHARGING SESSIONS", 10, muted(), true))
         val all = ChargeTracker.sessions(this).filter { it.endedAt >= chargeRange.start() && it.endedAt < chargeRange.end() }
         val sources = listOf("All") + all.map { it.charger.substringBefore(" · ") }.distinct().sorted()
         if (chargeSource !in sources) chargeSource = "All"
         filterStrip(history, sources, chargeSource) { chargeSource = it; showTab() }
         val sessions = all.filter { chargeSource == "All" || it.charger.substringBefore(" · ") == chargeSource }
-        metric(history, sessions.size.toString(), "Recorded completed sessions in period", 23, accent(), null)
-        if (sessions.isNotEmpty()) metric(history, SotCalculator.formattedTime(sessions.map { it.durationMs }.average().toLong()), "Average recorded duration", 18, primary(), null)
-        if (sessions.isEmpty()) history.addView(text("No completed sessions recorded in this range.", 12, muted(), false))
+        metric(history, sessions.size.toString(), "Recorded sessions in period", 23, accent(), null)
+        val timed = sessions.filter { it.endReason != ChargeEndReason.INTERRUPTED }.mapNotNull { it.verifiedDurationMs }
+        if (timed.isNotEmpty()) metric(history, SotCalculator.formattedTime(timed.average().toLong()), "Average elapsed duration · ${timed.size} records", 18, primary(), null)
+        if (sessions.isEmpty()) history.addView(text("No charging sessions recorded in this range.", 12, muted(), false))
         val recentSessions = sessions.take(30)
         if (recentSessions.any { it.peakWatts > 0f }) {
             val dates = java.text.SimpleDateFormat("dd/MM", Locale.getDefault())
             history.addView(InteractiveTrendView(this, recentSessions.asReversed().map { session ->
                 TrendPoint(dates.format(java.util.Date(session.startedAt)), session.peakWatts.takeIf { it > 0f },
                     if (session.peakWatts > 0f) String.format(Locale.US, "%.1f W", session.peakWatts) else "Unavailable",
-                    SotCalculator.formattedTime(session.durationMs) + " · " + session.levelTransitionLabel)
+                    session.durationLabel + " · " + session.levelTransitionLabel)
             }, themeColors(), readableAccent()), params(10, 6))
         }
         if (recentSessions.isNotEmpty() && recentSessions.none { it.peakWatts > 0f }) {
@@ -900,11 +901,21 @@ class MainActivity : Activity() {
             }
             if (session.peakWatts > 0f) row.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(6) })
             row.addView(text(
-                SotCalculator.formattedTime(session.durationMs) + " · " + session.charger +
+                session.durationLabel + " · " + session.charger +
+                    " · " + session.endReason.label +
                     (session.chargeGainMah?.let { String.format(Locale.US, " · %+.1f mAh", it) } ?: "") +
                     (session.observedRate?.let { String.format(Locale.US, " · %.1f pp/hour observed", it) } ?: ""),
                 10, muted(), false
             ).apply { setPadding(0, dp(4), 0, 0) })
+            // Endpoint temperatures and the pause flag are observed, not inferred between samples.
+            val notes = mutableListOf<String>()
+            if (session.endReason == ChargeEndReason.INTERRUPTED) notes.add("End values are last observed before interruption")
+            if (session.pauseObserved == true) notes.add("Charging pause observed")
+            if (session.startTemperatureC != null || session.endTemperatureC != null) {
+                fun showTemp(value: Float?) = value?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—"
+                notes.add("Temperature: " + showTemp(session.startTemperatureC) + " → " + showTemp(session.endTemperatureC))
+            }
+            if (notes.isNotEmpty()) row.addView(text(notes.joinToString(" · "), 11, muted(), false), params(4, 0))
             session.legacyPeakWatts?.let {
                 row.addView(text(String.format(Locale.US, "Earlier recorded peak: %.1f W · unverified", it),
                     11, muted(), false), params(2, 0))
@@ -920,7 +931,7 @@ class MainActivity : Activity() {
         val compare=card()
         compare.addView(text("CHARGING SOURCE COMPARISON",10,muted(),true))
         val sourceStats=BatteryIntelligence.compare(all)
-        if(sourceStats.isEmpty()) compare.addView(text("No valid completed sessions in this period.",12,muted(),false))
+        if(sourceStats.isEmpty()) compare.addView(text("No recorded sessions in this period.",12,muted(),false))
         for(source in sourceStats) {
             compare.addView(text(source.name + " · " + source.sessions + " sessions",14,primary(),true),params(10,2))
             metric(compare,source.medianPeak?.let { String.format(Locale.US,"%.1f W",it) } ?: "Unavailable","Median validated session peak",18,readableAccent(),null)
@@ -928,7 +939,7 @@ class MainActivity : Activity() {
             metric(compare,source.gainRate?.let { String.format(Locale.US,"%.1f pp/h",it) } ?: "Insufficient data",
                 "Net gain per hour · "+source.rateSessions+" qualifying sessions",16,primary(),null)
         }
-        compare.addView(text("Compares recorded source types across the selected date range. Rate uses sessions of at least five minutes and two percentage points of net gain; pp means percentage points. Not charger output or a prediction of time to full.",11,muted(),false),params(8,0))
+        compare.addView(text("Compares recorded source types across the selected date range. Rate uses non-interrupted sessions with same-boot elapsed time of at least five minutes and two percentage points of net gain; pp means percentage points. Elapsed time includes pauses and unobserved intervals; not charger output or a prediction of time to full.",11,muted(),false),params(8,0))
         host.addView(compare,params(0,12))
         val power = card()
         power.addView(text("RECORDED CHARGING POWER", 10, muted(), true))
@@ -1653,7 +1664,11 @@ class MainActivity : Activity() {
                 ChargeTracker.sessions(this).forEach { session ->
                     add("Charging session", dateFormat.format(java.util.Date(session.startedAt)), "Validated peak battery-side power",
                         if (session.peakWatts > 0f) String.format(Locale.US, "%.2f W", session.peakWatts) else "Unavailable",
-                        "Duration=" + SotCalculator.formattedTime(session.durationMs) + "; charger=" + session.charger +
+                        "Duration=" + session.durationLabel + "; durationBasis=" + session.durationBasis.label +
+                            "; endReason=" + session.endReason.label + "; charger=" + session.charger +
+                            "; pauseObserved=" + (session.pauseObserved?.let { if (it) "Yes" else "Not observed" } ?: "Unavailable") +
+                            "; startTemperature=" + (session.startTemperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable") +
+                            "; endTemperature=" + (session.endTemperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable") +
                             "; start=" + ChargeSession.levelLabel(session.startLevel) +
                             "; end=" + ChargeSession.levelLabel(session.endLevel) +
                             "; legacyUnverifiedPeak=" + (session.legacyPeakWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "Unavailable") +
@@ -1828,12 +1843,14 @@ class MainActivity : Activity() {
         })
         put("charge_gain", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionGain(this, b.level)?.let { String.format(Locale.US, "%+d pp", it) } ?: "No active session")
         put("charge_counter_gain", ChargeTracker.sessionChargeGainMah(this, b)?.let { String.format(Locale.US, "%+.1f mAh", it) } ?: "Unavailable")
-        put("charge_rate", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) "Collecting readings…" else "No active session")
+        put("charge_rate", if (!b.observationAvailable) "Unavailable" else ChargeTracker.sessionObservedRate(this, b)?.let { String.format(Locale.US, "%.1f pp/hour", it) } ?: if (ChargeTracker.isChargingSessionActive(this)) {
+            if (ChargeTracker.sessionDurationMs(this) == null) "Time unavailable" else "Collecting readings…"
+        } else "No active session")
         put("charge_count", ChargeTracker.sessionCount(this).toString())
         put("peak_charger", ChargeTracker.peakCharger(this))
         put("charge_source", if (b.observationAvailable) b.source else "Unavailable")
         val start = ChargeTracker.sessionStart(this)
-        put("charge_duration", if (start > 0L) duration(System.currentTimeMillis() - start) else "No active session")
+        put("charge_duration", if (!b.observationAvailable) "Unavailable" else if (start > 0L) ChargeTracker.sessionDurationMs(this)?.let { duration(it) } ?: "Unavailable" else "No active session")
         put("peak_ever", ChargeTracker.peakEver(this).takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
         put("peak_session", ChargeTracker.currentSessionPeak(this).takeIf { start > 0L && it > 0f }?.let { String.format(Locale.US, "%.1f W", it) } ?: "Not recorded")
         put("battery_level", if (b.level in 0..100) b.level.toString() + "%" else "—")

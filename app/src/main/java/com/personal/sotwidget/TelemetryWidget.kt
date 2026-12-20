@@ -152,10 +152,10 @@ object TelemetryWidget {
                 views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last "+WidgetHistoryPeriod.label(period))
             }
             val details = if (charging) {
-                if (sessions.isEmpty()) "No completed sessions recorded" else sessions.joinToString("\n") {
+                if (sessions.isEmpty()) "No sessions recorded" else sessions.joinToString("\n") {
                     val start = if (it.startLevel in 0..100) "${it.startLevel}%" else "—"
                     val end = if (it.endLevel in 0..100) "${it.endLevel}%" else "—"
-                    "$start → $end  ·  " + SotCalculator.formattedTime(it.durationMs) +
+                    "$start → $end  ·  " + it.durationLabel + (if (it.endReason == ChargeEndReason.INTERRUPTED) " · Interrupted" else "") +
                         (if (it.peakWatts > 0f) "  ·  " + number(it.peakWatts, "%.1f W") else "")
                 }
             } else if (!connected) "Not enough recorded samples" else

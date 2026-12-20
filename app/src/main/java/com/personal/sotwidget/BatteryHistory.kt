@@ -67,7 +67,7 @@ object BatteryHistory {
             (snapshot.hasTemperature && lastTemperature in -30f..100f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
         // This fast path runs on the live one-second tracker tick. Avoid parsing the
         // stored history unless a sample is actually due.
-        if (lastTime > 0L && now - lastTime < SAMPLE_INTERVAL_MS && !meaningfulChange) return
+        if (lastTime > 0L && now - lastTime in 0L until SAMPLE_INTERVAL_MS && !meaningfulChange) return
 
         // Limit high-frequency level/temperature changes; preserve plug transitions.
         if (lastTime > 0L && now - lastTime in 0L..299_999L && !stateChanged) return
@@ -119,9 +119,12 @@ object BatteryHistory {
     }
 
     fun samples(context: Context, days: Int = 7): List<BatteryHistorySample> {
-        val cutoff = System.currentTimeMillis() - days.coerceIn(1, 30) * 24L * 60L * 60L * 1000L
+        val now = System.currentTimeMillis()
+        val cutoff = now - days.coerceIn(1, 30) * 24L * 60L * 60L * 1000L
+        // A wall-clock rollback must not make future-dated old records appear
+        // as observations in the current window. Keep them persisted.
         return parse(prefs(context).getString(KEY_SAMPLES, "[]"))
-            .filter { it.timestamp >= cutoff }
+            .filter { it.timestamp in cutoff..now }
             .sortedBy { it.timestamp }
     }
 
