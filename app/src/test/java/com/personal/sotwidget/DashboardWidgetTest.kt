@@ -51,4 +51,19 @@ class DashboardWidgetTest {
         assertEquals("Unavailable", root.findViewById<TextView>(R.id.time_placeholder).text.toString())
         assertEquals(android.view.View.GONE, root.findViewById<android.widget.Chronometer>(R.id.time_value).visibility)
     }
+    @Test fun missingUsageRecordsDoNotShowAZeroOrRunningChronometer() {
+        val app = RuntimeEnvironment.getApplication()
+        val snapshot = BatterySnapshot(64, 0, 0, 3800, -1, 31f, 0, -1, -1, "On battery")
+        val root = DashboardWidget.render(app, 1012, DashboardWidget.Tier.EXPANDED,
+            WidgetPreferences.AMOLED, SotTheme.accent(WidgetPreferences.ACCENT_CYAN),
+            WidgetPreferences.CORNER_ROUNDED, WidgetPreferences.SINCE_MIDNIGHT,
+            true, false, null, null, false, snapshot,
+            listOf(DailySot("Mon", null, false), DailySot("Tue", 60000L, false)), emptyList())
+            .apply(app, AppWidgetHostView(app))
+        assertEquals("No records", root.findViewById<TextView>(R.id.time_placeholder).text.toString())
+        assertEquals(android.view.View.GONE, root.findViewById<android.widget.Chronometer>(R.id.time_value).visibility)
+        assertEquals("Goal unavailable", root.findViewById<TextView>(R.id.dashboard_goal_label).text.toString())
+        assertEquals("Recorded: 0h 1m", root.findViewById<TextView>(R.id.dashboard_chart_total).text.toString())
+        assertTrue(root.findViewById<android.widget.ImageView>(R.id.dashboard_chart).contentDescription.toString().contains("Mon No records"))
+    }
 }

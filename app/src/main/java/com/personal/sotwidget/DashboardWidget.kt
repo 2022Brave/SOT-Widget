@@ -26,9 +26,9 @@ object DashboardWidget {
     internal fun trendHeight(height:Int,fontScale:Float):Int =
         (height-(220*fontScale.coerceAtLeast(1f)).toInt()).coerceIn(0,100)
     fun render(context: Context, id: Int, tier: Tier, theme: Int, accent: Int, corner: Int,
-               mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long, today: Long,
+               mode: Int, hasAccess: Boolean, missingCharge: Boolean, sot: Long?, today: Long?,
                interactive: Boolean, battery: BatterySnapshot, week: List<DailySot>,
-               apps: List<AppSot>, width: Int = 300, height: Int = 350): RemoteViews {
+               apps: List<AppSot>, width: Int = 300, height: Int = 350, complete: Boolean = true): RemoteViews {
         val colors = SotTheme.colors(theme)
         val layout = when (tier) {
             Tier.SMALL -> R.layout.widget_dashboard_small
@@ -67,16 +67,17 @@ object DashboardWidget {
         v.setTextColor(R.id.time_placeholder, colors.primary)
         val unknownCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && !battery.observationAvailable
         val connectedCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && battery.observationAvailable && battery.plugged != 0
-        val available = hasAccess && !connectedCharge && !unknownCharge
         // Retain a useful live daily timer when the selected charge boundary is missing.
         val displayedSot = if (missingCharge) today else sot
+        val available = hasAccess && !connectedCharge && !unknownCharge && displayedSot != null
         if (unknownCharge) text(R.id.period_label, "CHARGE STATE", accent)
         else if (connectedCharge) text(R.id.period_label, "CURRENT CHARGE", accent)
         else if (hasAccess && missingCharge) text(R.id.period_label, "TODAY · NO CHARGE DATA", accent)
+        if (available && !complete) v.setContentDescription(R.id.period_label, "Recorded screen-on time; history may be incomplete. Tap to change period.")
         v.setViewVisibility(R.id.time_value, if (available) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.time_placeholder, if (available) View.GONE else View.VISIBLE)
-        v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) displayedSot else 0L, "%s", available && interactive)
-        text(R.id.time_placeholder, if (unknownCharge) "Unavailable" else if (connectedCharge) "Connected" else if (!hasAccess) "Grant access" else "No charge data")
+        v.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (available) displayedSot ?: 0L else 0L, "%s", available && interactive)
+        text(R.id.time_placeholder, if (unknownCharge) "Unavailable" else if (connectedCharge) "Connected" else if (!hasAccess) "Grant access" else "No records")
         val fontScale = context.resources.configuration.fontScale
         val showBattery = WidgetPreferences.showBattery(context, id) && (width <= 0 || width >= (200 * fontScale.coerceAtLeast(1f)).toInt())
         val showGoal = WidgetPreferences.showRing(context, id) && (height <= 0 || height >= 82 * fontScale.coerceAtLeast(1f))
@@ -84,13 +85,13 @@ object DashboardWidget {
         v.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
             WidgetTypography.fit(WidgetSizing.timerSp(timerWidth, fontScale, if (tier == Tier.SMALL) 26f else 34f),
                 WidgetPreferences.typography(context,id)))
-        val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
+        val progress = if (today != null) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
         v.setViewVisibility(R.id.dashboard_battery, if (showBattery) View.VISIBLE else View.GONE)
         text(R.id.dashboard_battery_value, if (battery.level in 0..100) "${battery.level}%" else "—", accent)
         text(R.id.dashboard_battery_label, if (!battery.observationAvailable) "State unknown" else if (battery.plugged != 0) "Plugged in" else "Battery", colors.secondary)
         v.setContentDescription(R.id.dashboard_battery, if (battery.level in 0..100) "Battery ${battery.level} percent. Open battery insights." else "Battery level unavailable. Open battery insights.")
         v.setViewVisibility(R.id.dashboard_goal, if (showGoal) View.VISIBLE else View.GONE)
-        text(R.id.dashboard_goal_label, if (hasAccess) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
+        text(R.id.dashboard_goal_label, if (today != null) "${(progress * 100).toInt()}% of ${WidgetPreferences.goalLabel(context)} goal" else "Goal unavailable", colors.secondary)
         v.setImageViewBitmap(R.id.dashboard_goal_bar, bars(listOf(progress), accent, colors.border, 320, 12))
         activity(R.id.widget_root, 0)
         activity(R.id.dashboard_battery, 3)
@@ -107,9 +108,12 @@ object DashboardWidget {
         }
         if (tier == Tier.EXPANDED) {
             text(R.id.dashboard_chart_title, "LAST 7 DAYS", colors.secondary)
-            text(R.id.dashboard_chart_total, if (week.isEmpty()) "No usage data" else SotCalculator.formattedTime(week.sumOf { it.millis }), colors.primary)
-            val maximum = week.maxOfOrNull { it.millis }?.coerceAtLeast(1L) ?: 1L
-            val fractions = week.map { it.millis.toFloat() / maximum }
+            val recorded = week.mapNotNull { it.millis }
+            val totalLabel = if (recorded.isEmpty()) "No usage data" else
+                (if (week.any { !it.complete || it.millis == null }) "Recorded: " else "") + SotCalculator.formattedTime(recorded.sum())
+            text(R.id.dashboard_chart_total, totalLabel, colors.primary)
+            val maximum = recorded.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+            val fractions = week.map { (it.millis ?: 0L).toFloat() / maximum }
             // Short expanded sizes prioritize at least one complete app row over a cramped chart.
             val focus=WidgetPreferences.dashboardFocus(context,id)
             val showTrends=focus!=WidgetPreferences.DASHBOARD_APPS
@@ -124,7 +128,7 @@ object DashboardWidget {
             if (showChart) v.setImageViewBitmap(R.id.dashboard_chart, labeledWeek(week, fractions, accent, colors,
                 if(showApps) 100 else (480f*chartHeight/(width-24).coerceAtLeast(120)).toInt().coerceIn(100,300)))
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
-                week.joinToString(", ") { it.label + " " + SotCalculator.formattedTime(it.millis) })
+                week.joinToString(", ") { it.label + " " + it.display + if (it.millis != null && !it.complete) " (partial)" else "" })
             v.setViewVisibility(R.id.dashboard_chart_days, View.GONE)
             text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
             v.setContentDescription(R.id.dashboard_chart_total, "Weekly recorded screen time. Open app analytics.")
@@ -180,7 +184,11 @@ object DashboardWidget {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.secondary; textSize = 19f; textAlign = Paint.Align.CENTER }
         val gap = 9f
         val w = (480f - gap * (week.size - 1)) / week.size
-        week.forEachIndexed { i, day -> c.drawText(day.label.take(3), i * (w + gap) + w / 2, height-10f, p) }
+        week.forEachIndexed { i, day ->
+            val center = i * (w + gap) + w / 2
+            c.drawText(day.label.take(3), center, height - 10f, p)
+            if (day.millis == null) c.drawText("—", center, (height - 34f) / 2f + 7f, p)
+        }
         return b
     }
 

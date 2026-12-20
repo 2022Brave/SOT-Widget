@@ -29,7 +29,7 @@ data class AnalyticsRange(val first: LocalDate, val last: LocalDate) {
 }
 
 data class AnalyticsBucket(val label: String, val start: Long, val end: Long)
-data class UsageSlice(val bucket: AnalyticsBucket, val millis: Long?)
+data class UsageSlice(val bucket: AnalyticsBucket, val millis: Long?, val complete: Boolean = false)
 data class UsageSummary(val screen: List<UsageSlice>, val apps: List<AppSot>, val eventCount: Int, val selectedApp: List<UsageSlice> = emptyList())
 object RangeAnalytics {
     fun buckets(range: AnalyticsRange, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): List<AnalyticsBucket> {
@@ -64,27 +64,17 @@ object RangeAnalytics {
         val start = buckets.first().start
         val end = buckets.last().end
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val stream = manager.queryEvents((start - 12L * 3_600_000L).coerceAtLeast(0L), end)
+        val queryEnd = minOf(now, end + SotCalculator.SESSION_LOOKBACK)
+        val stream = try { manager.queryEvents((start - SotCalculator.SESSION_LOOKBACK).coerceAtLeast(0L), queryEnd) }
+            catch (_: SecurityException) { null } catch (_: IllegalStateException) { null }
+        val bootAt = now - android.os.SystemClock.elapsedRealtime()
+        val screen = ScreenTimeline(bootAt)
         val event = UsageEvents.Event()
-        val totals = LongArray(buckets.size)
-        val observed = BooleanArray(buckets.size)
         val selectedTotals = LongArray(buckets.size)
         val eventObserved = BooleanArray(buckets.size)
         val apps = mutableMapOf<String, Long>()
         val active = mutableMapOf<String, Pair<Long, MutableSet<String>>>()
-        var interactive: Boolean? = null
-        var screenStart = 0L
         var count = 0
-        fun screenUntil(t: Long) {
-            val state = interactive ?: return
-            buckets.forEachIndexed { i, b ->
-                val n = overlap(screenStart, t, b.start, b.end)
-                if (n > 0L) {
-                    observed[i] = true
-                    if (state) totals[i] += n
-                }
-            }
-        }
         fun finishApp(pkg: String, time: Long) {
             val previous = active.remove(pkg) ?: return
             val ms = overlap(previous.first, time, start, end)
@@ -95,8 +85,11 @@ object RangeAnalytics {
         }
         while (stream != null && stream.hasNextEvent()) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            stream.getNextEvent(event)
-            val t = event.timeStamp.coerceAtMost(end)
+            if (!stream.getNextEvent(event)) break
+            val t = event.timeStamp
+            if (t > queryEnd) continue
+            screen.event(t, event.eventType)
+            if (t >= end) continue
             if (t >= start) {
                 count++
                 if (selectedPackage != null) buckets.indexOfFirst { t >= it.start && t < it.end }.takeIf { it >= 0 }?.let { eventObserved[it] = true }
@@ -104,15 +97,8 @@ object RangeAnalytics {
             val pkg = event.packageName ?: ""
             val cls = event.className ?: ""
             when (event.eventType) {
-                UsageEvents.Event.SCREEN_INTERACTIVE, UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                    screenUntil(t)
-                    interactive = event.eventType == UsageEvents.Event.SCREEN_INTERACTIVE
-                    screenStart = t
-                }
-                UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> {
-                    screenUntil(t); interactive = null
-                    active.keys.toList().forEach { finishApp(it, t) }
-                }
+                UsageEvents.Event.DEVICE_STARTUP -> active.clear()
+                UsageEvents.Event.DEVICE_SHUTDOWN -> active.keys.toList().forEach { finishApp(it, t) }
                 UsageEvents.Event.ACTIVITY_RESUMED -> if (pkg.isNotEmpty() && pkg != context.packageName) {
                     val existing = active[pkg]
                     if (existing == null) active[pkg] = t to mutableSetOf(cls) else existing.second.add(cls)
@@ -126,18 +112,18 @@ object RangeAnalytics {
                 }
             }
         }
-        // A range without any events is not evidence of a zero-usage day.
-        if (count > 0) {
-            val stateNow = if (end == now) (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive else interactive
-            // A mismatch means a screen transition is missing, not an interval we can safely fill.
-            if (stateNow == interactive) screenUntil(end)
-            active.keys.toList().forEach { finishApp(it, end) }
+        // A historical open screen interval needs a later explicit event; only
+        // the actual present can use a matching PowerManager state to close a tail.
+        if (queryEnd == now && stream != null) {
+            val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            screen.finishLive(now, power.isInteractive, bootAt)
         }
+        if (count > 0) active.keys.toList().forEach { finishApp(it, end) }
         val rows = apps.entries.sortedByDescending { it.value }.map { (pkg, ms) ->
             val name = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
             AppSot(name, pkg, ms)
         }
-        return UsageSummary(buckets.mapIndexed { i, b -> UsageSlice(b, if (observed[i] && count > 0) totals[i] else null) }, rows, count,
+        return UsageSummary(buckets.map { b -> screen.reading(b.start, b.end).let { UsageSlice(b, it.millis, it.complete) } }, rows, count,
             if (selectedPackage == null) emptyList() else buckets.mapIndexed { i, b ->
                 UsageSlice(b, selectedTotals[i].takeIf { it > 0 || eventObserved[i] })
             })
