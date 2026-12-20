@@ -70,9 +70,11 @@ class MainActivity : Activity() {
     private var verifyingUpdate = false
     private var screenResumed = false
     private var sotReconciledAt = 0L
-    private var cachedTodaySot = 0L
-    private var cachedChargeSot = 0L
-    private var cachedBootSot = 0L
+    private var cachedTodaySot = ScreenTimeReading()
+    private var cachedChargeSot = ScreenTimeReading()
+    private var cachedBootSot = ScreenTimeReading()
+    private var cachedDayStart = 0L
+    private var sotReconciledWallAt = 0L
     private var cachedChargeBoundary = 0L
     private var lastWidgetRefreshAt = 0L
     private var lastDisplayPolicyAt = 0L
@@ -357,7 +359,7 @@ class MainActivity : Activity() {
                 tag = "sot_today"; fontFeatureSettings = "tnum"; maxLines = 1
                 setAutoSizeTextTypeUniformWithConfiguration(20, 38, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             })
-            addView(text("Screen-on time today", 12, muted(), false), params(6, 0))
+            addView(text("Recorded screen-on time today", 12, muted(), false).apply { tag = "sot_today_detail" }, params(6, 0))
         }
         hero.addView(value, LinearLayout.LayoutParams(0, -2, 1f))
         hero.addView(GoalOrbitView(this, themeColors(), readableAccent()).apply { tag = "sot_goal_orbit" },
@@ -601,8 +603,8 @@ class MainActivity : Activity() {
         val recorded = current.screen.mapNotNull { it.millis }
         val total = recorded.sum()
         metric(trend, if (recorded.isEmpty()) "No records" else SotCalculator.formattedTime(total), "Recorded screen-on time", 30, accent(), null)
-        val comparable = current.screen.isNotEmpty() && current.screen.all { it.millis != null } &&
-            previous.screen.size == current.screen.size && previous.screen.all { it.millis != null } &&
+        val comparable = current.screen.isNotEmpty() && current.screen.all { it.complete } &&
+            previous.screen.size == current.screen.size && previous.screen.all { it.complete } &&
             range.last.isBefore(java.time.LocalDate.now())
         val oldTotal = previous.screen.mapNotNull { it.millis }.sum()
         if (comparable && oldTotal > 0L) {
@@ -1641,7 +1643,8 @@ class MainActivity : Activity() {
                 val exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())
                 add("Export", exportedAt, "App version", BuildConfig.VERSION_NAME, "Generated on this device")
                 UsageAnalytics.weekly(this).forEach { day ->
-                    add("Screen time", day.label, "Daily total", SotCalculator.formattedTime(day.millis))
+                    add("Screen time", day.label, "Recorded daily total", day.display,
+                        if (day.millis == null) "No observed interval" else if (day.complete) "Observed coverage" else "Partial event coverage")
                 }
                 UsageAnalytics.topApps(this, 50).forEach { app ->
                     add("App usage · last 7 days", "", app.name, SotCalculator.formattedTime(app.millis), app.packageName)
@@ -1753,23 +1756,39 @@ class MainActivity : Activity() {
             cachedChargeBoundary = chargeBoundary
             sotReconciledAt = 0L
         }
-        if (allowed && (sotReconciledAt == 0L || now - sotReconciledAt >= 30_000L)) {
-            cachedTodaySot = SotCalculator.currentMillis(this, WidgetPreferences.SINCE_MIDNIGHT)
-            cachedChargeSot = if (ChargeTracker.lastChargeEndedAt(this) > 0L)
-                SotCalculator.currentMillis(this, WidgetPreferences.SINCE_FULL_CHARGE) else 0L
-            cachedBootSot = SotCalculator.currentMillis(this, WidgetPreferences.SINCE_RESTART)
-            sotReconciledAt = now
+        val dayStart = SotCalculator.midnight(now)
+        if (cachedDayStart != dayStart || (sotReconciledAt != 0L &&
+            kotlin.math.abs((now - sotReconciledWallAt) - (displayNow - sotReconciledAt)) > 2_000L)) {
+            // Reset at local midnight, time-zone/clock changes and elapsed-time discontinuities.
+            sotReconciledAt = 0L
+        }
+        if (allowed && (sotReconciledAt == 0L || displayNow - sotReconciledAt >= 30_000L)) {
+            val readings = SotCalculator.readings(this, setOf(WidgetPreferences.SINCE_MIDNIGHT,
+                WidgetPreferences.SINCE_FULL_CHARGE, WidgetPreferences.SINCE_RESTART))
+            cachedTodaySot = readings.getValue(WidgetPreferences.SINCE_MIDNIGHT)
+            cachedChargeSot = readings.getValue(WidgetPreferences.SINCE_FULL_CHARGE)
+            cachedBootSot = readings.getValue(WidgetPreferences.SINCE_RESTART)
+            cachedDayStart = dayStart
+            sotReconciledAt = displayNow
+            sotReconciledWallAt = now
         } else if (!allowed) {
             sotReconciledAt = 0L
         }
-        val liveDelta = if (allowed && (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
-            (now - sotReconciledAt).coerceAtLeast(0L) else 0L
-        put("sot_today", if (allowed) duration(cachedTodaySot + liveDelta) else "Access needed")
-        put("sot_charge", if (!b.observationAvailable) "Charge state unavailable" else if (b.plugged != 0) "Connected" else if (allowed && ChargeTracker.lastChargeEndedAt(this) > 0L)
-            duration(cachedChargeSot + liveDelta) else "No charge data")
-        put("sot_boot", if (allowed) duration(cachedBootSot + liveDelta) else "Access needed")
+        val interactive = (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        fun observed(reading: ScreenTimeReading): Long? = if (!allowed) null else reading.millis?.let {
+            it + if (reading.live && interactive) (displayNow - sotReconciledAt).coerceAtLeast(0L) else 0L
+        }
+        fun timer(reading: ScreenTimeReading): String = if (!allowed) "Access needed" else
+            observed(reading)?.let { duration(it) } ?: "No records"
+        val today = observed(cachedTodaySot)
+        put("sot_today", timer(cachedTodaySot))
+        put("sot_today_detail", if (today == null) "No screen-time records available" else if (cachedTodaySot.complete)
+            "Screen-on time today" else "Recorded screen-on time · partial history")
+        put("sot_charge", if (!b.observationAvailable) "Charge state unavailable" else if (b.plugged != 0) "Connected"
+            else if (!allowed) "Access needed" else if (chargeBoundary > 0L) timer(cachedChargeSot) else "No charge data")
+        put("sot_boot", timer(cachedBootSot))
         host.findViewWithTag<LiquidTimeCapsule>("glass_capsule")?.let { capsule ->
-            val chargeKnown = ChargeTracker.lastChargeEndedAt(this) > 0L
+            val chargeKnown = chargeBoundary > 0L
             val label = when (glassPeriod) {
                 WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
                 WidgetPreferences.SINCE_FULL_CHARGE -> if (!b.observationAvailable) "CHARGE STATE" else if (b.plugged != 0) "CURRENT CHARGE" else "SINCE LAST CHARGE"
@@ -1780,19 +1799,19 @@ class MainActivity : Activity() {
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && b.plugged != 0 -> chargingReading.levelText
                 !allowed -> "Access needed"
                 glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE && !chargeKnown -> "No charge data"
-                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE -> duration(cachedChargeSot + liveDelta)
-                glassPeriod == WidgetPreferences.SINCE_RESTART -> duration(cachedBootSot + liveDelta)
-                else -> duration(cachedTodaySot + liveDelta)
+                glassPeriod == WidgetPreferences.SINCE_FULL_CHARGE -> timer(cachedChargeSot)
+                glassPeriod == WidgetPreferences.SINCE_RESTART -> timer(cachedBootSot)
+                else -> timer(cachedTodaySot)
             }
             capsule.setReading(label, reading)
         }
-        val goalPercent = if (allowed) ((cachedTodaySot + liveDelta) / WidgetPreferences.goalMillis(this).toFloat() * 100f).coerceIn(0f, 100f) else 0f
-        put("sot_goal", if (allowed) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
-        host.findViewWithTag<GoalOrbitView>("sot_goal_orbit")?.setGoal(if (allowed) goalPercent / 100f else null)
+        val goalPercent = if (today != null) (today / WidgetPreferences.goalMillis(this).toFloat() * 100f).coerceIn(0f, 100f) else 0f
+        put("sot_goal", if (today != null) String.format(Locale.US, "%.0f%%", goalPercent) else "—")
+        host.findViewWithTag<GoalOrbitView>("sot_goal_orbit")?.setGoal(if (today != null) goalPercent / 100f else null)
         host.findViewWithTag<ProgressBar>("sot_goal_progress")?.apply {
             val next = goalPercent.toInt()
             if (progress != next) setProgress(next, MotionPolicy.enabled(this@MainActivity))
-            contentDescription = if (allowed) "Daily screen-time goal: ${next} percent" else "Daily screen-time goal: usage access needed"
+            contentDescription = if (today != null) "Daily screen-time goal: ${next} percent recorded" else "Daily screen-time goal unavailable"
         }
         put("overview_power", chargePower(b)); put("overview_voltage", if (b.hasVoltage) String.format(Locale.US, "%.2f V", b.voltageV) else "Unavailable")
         put("overview_level", if (b.level >= 0) b.level.toString() + "%" else "—")

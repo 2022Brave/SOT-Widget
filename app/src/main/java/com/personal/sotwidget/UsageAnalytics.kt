@@ -1,15 +1,16 @@
 package com.personal.sotwidget
 
-import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.os.PowerManager
+import android.os.SystemClock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class DailySot(val label: String, val millis: Long)
+data class DailySot(val label: String, val millis: Long?, val complete: Boolean = true) {
+    val display: String get() = millis?.let { SotCalculator.formattedTime(it) } ?: "No records"
+}
 data class AppSot(val name: String, val packageName: String, val millis: Long)
 
 object UsageAnalytics {
@@ -24,39 +25,12 @@ object UsageAnalytics {
             }
             cal.timeInMillis
         }
-        val totals = LongArray(7)
-        val events = (context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager)
-            .queryEvents((days.first() - 12L * 60L * 60L * 1000L).coerceAtLeast(0L), now)
-        val event = UsageEvents.Event()
-        var interactive = false
-        var since = 0L
-        fun addInterval(from: Long, to: Long) {
-            if (to <= from) return
-            for (i in days.indices) {
-                val dayStart = days[i]
-                val dayEnd = if (i == 6) now else days[i + 1]
-                val overlap = minOf(to, dayEnd) - maxOf(from, dayStart)
-                if (overlap > 0L) totals[i] += overlap
-            }
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            when (event.eventType) {
-                UsageEvents.Event.SCREEN_INTERACTIVE -> if (!interactive) {
-                    interactive = true
-                    since = event.timeStamp
-                }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> if (interactive) {
-                    addInterval(since, event.timeStamp)
-                    interactive = false
-                    since = 0L
-                }
-            }
-        }
-        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (interactive && power.isInteractive) addInterval(since, now)
+        val timeline = SotCalculator.timeline(context, days.first(), now, now, now - SystemClock.elapsedRealtime())
         val format = SimpleDateFormat("EEE", Locale.getDefault())
-        return days.indices.map { DailySot(format.format(Date(days[it])), totals[it]) }
+        return days.indices.map { i ->
+            val reading = timeline.reading(days[i], if (i == 6) now else days[i + 1])
+            DailySot(format.format(Date(days[i])), reading.millis, reading.complete)
+        }
     }
 
     fun topApps(context: Context, limit: Int = 10): List<AppSot> {
@@ -64,7 +38,7 @@ object UsageAnalytics {
         val end = System.currentTimeMillis()
         val start = Calendar.getInstance().apply { timeInMillis = end; add(Calendar.DAY_OF_YEAR, -7) }.timeInMillis
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val grouped = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+        val grouped = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end).orEmpty()
             .filter { it.packageName != context.packageName && it.totalTimeInForeground > 0L }
             .groupBy { it.packageName }
             .mapValues { entry -> entry.value.sumOf { it.totalTimeInForeground } }
@@ -91,12 +65,12 @@ object UsageAnalytics {
         return (0 until 7).map { offset ->
             val day = (calendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset - 6) }
             val start = day.timeInMillis
-            val end = minOf(start + 24L * 60L * 60L * 1000L, now)
-            val millis = if (end <= start) 0L else manager
+            val end = minOf((day.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis, now)
+            val millis = if (end <= start) null else manager
                 .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
-                .filter { it.packageName == packageName }
-                .sumOf { it.totalTimeInForeground }
-            DailySot(formatter.format(Date(start)), millis)
+                ?.filter { it.packageName == packageName }
+                ?.sumOf { it.totalTimeInForeground }
+            DailySot(formatter.format(Date(start)), millis, false)
         }
     }
 

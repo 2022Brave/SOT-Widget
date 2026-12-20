@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -21,8 +20,8 @@ object SotWidgetRenderer {
         if (ids.isEmpty()) return
         val battery = data.battery
         val hasAccess = data.hasAccess
-        val today = data.today
-        val interactive = data.interactive
+        val todayReading = data.today
+        val today = todayReading.millis
         val fontScale = context.resources.configuration.fontScale
         ids.forEach { id ->
             try {
@@ -34,7 +33,9 @@ object SotWidgetRenderer {
             val missingCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && WidgetPreferences.lastFullCharge(context) == 0L
             val unknownCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && !battery.observationAvailable
             val connectedCharge = mode == WidgetPreferences.SINCE_FULL_CHARGE && battery.observationAvailable && battery.plugged != 0
-            val sot = if (hasAccess && !missingCharge && !connectedCharge && !unknownCharge) data.sot(mode) else 0L
+            val reading = if (missingCharge) todayReading else if (hasAccess && !connectedCharge && !unknownCharge) data.sot(mode) else ScreenTimeReading()
+            val sot = reading.millis
+            val interactive = reading.live
             val options = manager.getAppWidgetOptions(id)
             val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
@@ -48,7 +49,7 @@ object SotWidgetRenderer {
                 return DashboardWidget.render(context, id, tier, theme, accent, corner, mode,
                     hasAccess, missingCharge, sot, today, interactive, battery,
                     if (tier == DashboardWidget.Tier.EXPANDED) data.week else emptyList(),
-                    if (tier == DashboardWidget.Tier.EXPANDED) data.apps else emptyList(), widthDp, heightDp)
+                    if (tier == DashboardWidget.Tier.EXPANDED) data.apps else emptyList(), widthDp, heightDp, reading.complete)
             }
             val compact = WidgetSizing.compact(widthDp, heightDp, fontScale,
                 WidgetPreferences.showRing(context, id), WidgetPreferences.showBattery(context, id))
@@ -65,18 +66,18 @@ object SotWidgetRenderer {
             views.setTextColor(R.id.period_label, accent)
             views.setTextColor(R.id.time_value, colors.primary)
             views.setTextColor(R.id.time_placeholder, colors.primary)
-            if (!hasAccess || connectedCharge || unknownCharge) {
+            if (!hasAccess || connectedCharge || unknownCharge || sot == null) {
                 views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime(), "%s", false)
                 views.setViewVisibility(R.id.time_value, View.GONE)
                 views.setViewVisibility(R.id.time_placeholder, View.VISIBLE)
-                views.setTextViewText(R.id.time_placeholder, if (unknownCharge) "Unavailable" else if (connectedCharge) "Connected" else "Access needed")
+                views.setTextViewText(R.id.time_placeholder, if (unknownCharge) "Unavailable" else if (connectedCharge) "Connected" else if (!hasAccess) "Access needed" else "No records")
             } else {
                 views.setViewVisibility(R.id.time_value, View.VISIBLE)
                 views.setViewVisibility(R.id.time_placeholder, View.GONE)
-                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - if (missingCharge) today else sot, "%s", interactive)
+                views.setChronometer(R.id.time_value, SystemClock.elapsedRealtime() - sot, "%s", interactive)
             }
             views.setTextViewText(R.id.period_label, if (unknownCharge) "CHARGE STATE" else if (connectedCharge) "CURRENT CHARGE" else WidgetSizing.periodLabel(mode, hasAccess && missingCharge, widthDp < 220))
-            views.setContentDescription(R.id.period_label, if (unknownCharge) "Charge state unavailable. Tap to change period." else if (connectedCharge) "Power connected. Since-charge screen time begins after unplugging. Tap to change period." else if (hasAccess && missingCharge) "Today's screen time, charge history unavailable. Tap to change period." else SotCalculator.modeLabel(mode) + ". Tap to change period.")
+            views.setContentDescription(R.id.period_label, if (unknownCharge) "Charge state unavailable. Tap to change period." else if (connectedCharge) "Power connected. Since-charge screen time begins after unplugging. Tap to change period." else if (hasAccess && missingCharge) "Today's screen time, charge history unavailable. Tap to change period." else SotCalculator.modeLabel(mode) + (if (reading.millis != null && !reading.complete) ". Recorded history may be incomplete." else "") + ". Tap to change period.")
             // The period label is the compact, always-visible control on every widget size.
             // Tapping it cycles only this widget through its three tracking periods.
             val cycleProvider = when (kind) {
@@ -97,7 +98,7 @@ object SotWidgetRenderer {
             views.setTextViewTextSize(R.id.time_value, android.util.TypedValue.COMPLEX_UNIT_SP,
                 WidgetTypography.fit(timeSize,WidgetPreferences.typography(context,id)))
             views.setTextViewTextSize(R.id.time_placeholder, android.util.TypedValue.COMPLEX_UNIT_SP, minOf(16f, timeSize))
-            val progress = if (hasAccess) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
+            val progress = if (today != null) (today / WidgetPreferences.goalMillis(context).toFloat()).coerceIn(0f, 1f) else 0f
             if (kind == Kind.COMPACT) {
                 val showGoal = compact.goal
                 val showBattery = compact.battery
@@ -105,7 +106,7 @@ object SotWidgetRenderer {
                 views.setViewVisibility(R.id.snapshot_battery, if (showBattery) View.VISIBLE else View.GONE)
                 if (showGoal) {
                     views.setImageViewBitmap(R.id.snapshot_goal_ring, data.ring(accent, progress, theme))
-                    views.setTextViewText(R.id.snapshot_goal_value, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
+                    views.setTextViewText(R.id.snapshot_goal_value, if (today != null) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.snapshot_goal_value, colors.primary)
                     views.setContentDescription(R.id.snapshot_goal, "Daily screen-time goal")
                 }
@@ -114,12 +115,12 @@ object SotWidgetRenderer {
             }
             if (kind != Kind.COMPACT) {
                 views.setImageViewBitmap(R.id.widget_ring, data.ring(accent, progress, theme))
-                views.setContentDescription(R.id.widget_ring, if (hasAccess) "Daily screen-time goal: ${(progress * 100).toInt()} percent" else "Daily screen-time goal: usage access needed")
+                views.setContentDescription(R.id.widget_ring, if (today != null) "Daily screen-time goal: ${(progress * 100).toInt()} percent recorded" else "Daily screen-time goal unavailable")
                 if (kind == Kind.RING) {
                     val showRing = WidgetPreferences.showRing(context, id)
                     views.setViewVisibility(R.id.widget_ring_container, if (showRing) View.VISIBLE else View.GONE)
                     views.setViewVisibility(R.id.widget_goal_label, if (showRing) View.VISIBLE else View.GONE)
-                    views.setTextViewText(R.id.widget_ring_center, if (hasAccess) "${(progress * 100).toInt()}%" else "—")
+                    views.setTextViewText(R.id.widget_ring_center, if (today != null) "${(progress * 100).toInt()}%" else "—")
                     views.setTextColor(R.id.widget_goal_label, colors.secondary)
                     views.setTextColor(R.id.widget_ring_center, colors.primary)
                     views.setTextViewText(R.id.widget_goal_label, "of " + WidgetPreferences.goalLabel(context) + " daily goal")
@@ -128,7 +129,7 @@ object SotWidgetRenderer {
                     views.setTextViewText(R.id.ring_battery, if (battery.level in 0..100) "Battery  ${battery.level}%" else "Battery  —")
                     views.setTextColor(R.id.ring_battery, accent)
                     views.setViewVisibility(R.id.ring_today, if (ringExpanded || ringWide) View.VISIBLE else View.GONE)
-                    views.setTextViewText(R.id.ring_today, if (hasAccess) "Today  " + SotCalculator.formattedTime(today) else "Usage access required")
+                    views.setTextViewText(R.id.ring_today, if (today != null) "Today  " + SotCalculator.formattedTime(today) else if (!hasAccess) "Usage access required" else "No usage records")
                     views.setTextColor(R.id.ring_today, colors.secondary)
                 }
             }

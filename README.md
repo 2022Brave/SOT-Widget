@@ -41,11 +41,11 @@ Download the **SOT-Widget-Launcher-Preview** artifact from the Actions run for t
 - **Since restart:** screen-on time from the current device boot.
 - **Since last charge:** screen-on time since the last observed physical unplug.
 
-Usage Access is required to read Android's screen-interactive event history. The last-charge marker is recorded on observed physical unplug, not when a still-connected battery becomes full or pauses. OEM background restrictions and a short charge/unplug cycle can delay or prevent detection, so this mode should be treated as best-effort rather than a hardware battery log.
+Usage Access is required to read Android's screen-interactive event history. The app, launcher widgets, weekly chart and CSV use the same screen-event interpretation. An unavailable history appears as **No records**, not zero usage. Recorded totals with gaps may be incomplete; period comparisons require complete observed coverage. No interval is extrapolated across a reboot or from a contradictory current screen state. The last-charge marker is recorded on observed physical unplug, not when a still-connected battery becomes full or pauses. OEM background restrictions and a short charge/unplug cycle can delay or prevent detection, so this mode should be treated as best-effort rather than a hardware battery log.
 
 ## Live behaviour
 
-The app's counter refreshes every second while it is visible. The widget uses Android's native Chronometer view to advance the displayed duration while the screen is on, then reconciles its value when the user unlocks the device, taps the widget, or a scheduled refresh runs.
+The app's counter refreshes every second while it is visible, with one shared usage-event reconciliation for its three periods. It also reconciles at local midnight and after wall-clock or time-zone changes. The widget uses Android's native Chronometer only when recorded screen state and current device state agree that the display is interactive. It reconciles on the available launcher and scheduled refresh opportunities; background timing is best-effort.
 
 Android controls home-screen widget sizing and grid increments. The widget can be resized from the launcher; visual shape and additional responsive layouts are being expanded in subsequent development steps.
 
@@ -53,7 +53,7 @@ Android controls home-screen widget sizing and grid increments. The widget can b
 
 Default observation is best-effort: WorkManager targets a 15-minute minimum period even without placed widgets, and may be deferred by Android and OEM power policy. Modern Android limits manifest delivery of implicit power broadcasts.
  
-For a charging test, open Charging or Settings > Background Charge Observation and explicitly start a two-hour observation window. This runs a notification-visible, stoppable foreground service receiving public battery and connection broadcasts, without polling, waking the CPU, auto-starting after reboot, or changing battery-optimization settings. Android 13+ notification permission and an enabled observation channel are required by the app. Stop from the notification or the app. The elapsed deadline is enforced on delivered events and awake-time callbacks; sleeping/OEM-stopped processes can delay or interrupt capture. No claim of uninterrupted samples or wall-charger wattage. This private OTA uses the [Android 14+ special-use foreground-service declaration](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use); any future Play submission needs review of that use case.
+For a charging test, open Charging or Settings > Background Charge Observation and explicitly start a two-hour observation window. This runs a notification-visible, stoppable foreground service receiving public battery and connection broadcasts, without polling, wake locks, auto-starting after reboot, or changing battery-optimization settings. Android 13+ notification permission and an enabled observation channel are required by the app. Stop from the notification or the app. The elapsed deadline is enforced on delivered events and awake-time callbacks; sleeping/OEM-stopped processes can delay or interrupt capture. No claim of uninterrupted samples or wall-charger wattage. This private OTA uses the [Android 14+ special-use foreground-service declaration](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use); any future Play submission needs review of that use case.
 
 ## Signed release candidate and device acceptance
 
@@ -61,7 +61,7 @@ Run **Publish SOT Widget Release** from the Actions tab, selecting the integrati
 
 For Samsung One UI and OPPO ColorOS, first use the separate launcher preview if you want to keep your production install unchanged. On both phones check:
 
-- Usage Access, daily SOT, charge/restart periods, midnight rollover and reboot.
+- Usage Access, daily SOT, charge/restart periods, midnight rollover and reboot. Compare a known screen-off interval before and after reboot, deny/regrant Usage Access, and check that absent history does not display a fabricated zero or running timer in the app, widgets, weekly chart or export.
 - Place all three widgets, resize the card, switch periods independently, change themes and confirm persistence.
 - Switch all five app tabs, tap charts, test light/dark themes, enlarged fonts, gesture navigation and reduced motion.
 - In Settings > Display & Motion, compare highest-refresh and system-adaptive mode. Enable the manufacturer's high-refresh setting where appropriate. Android controls the actual display rate.

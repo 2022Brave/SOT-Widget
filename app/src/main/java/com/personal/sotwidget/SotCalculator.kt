@@ -10,7 +10,7 @@ import android.os.SystemClock
 import java.util.Calendar
 
 object SotCalculator {
-    private const val SESSION_LOOKBACK = 12L * 60L * 60L * 1000L
+    internal const val SESSION_LOOKBACK = 12L * 60L * 60L * 1000L
     fun usageAccessMode(context: Context): Int {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         return try {
@@ -22,44 +22,52 @@ object SotCalculator {
         } catch (_: RuntimeException) { AppOpsManager.MODE_ERRORED }
     }
     fun hasUsageAccess(context: Context) = usageAccessMode(context) == AppOpsManager.MODE_ALLOWED
-    fun currentMillis(context: Context, mode: Int = WidgetPreferences.trackingMode(context)): Long {
-        if (!hasUsageAccess(context)) return 0L
-        val now = System.currentTimeMillis()
-        val start = when (mode) {
-            WidgetPreferences.SINCE_RESTART -> now - SystemClock.elapsedRealtime()
-            WidgetPreferences.SINCE_FULL_CHARGE -> WidgetPreferences.lastFullCharge(context).takeIf { it > 0L } ?: return 0L
-            else -> midnight(now)
-        }
-        return calculateBetween(context, start, now)
-    }
-    fun todayMillis(context: Context) = currentMillis(context, WidgetPreferences.SINCE_MIDNIGHT)
-    private fun midnight(now: Long) = Calendar.getInstance().apply {
+    internal fun midnight(now: Long) = Calendar.getInstance().apply {
         timeInMillis = now; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
-    private fun calculateBetween(context: Context, start: Long, now: Long): Long {
-        if (start >= now) return 0L
-        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val events = manager.queryEvents((start - SESSION_LOOKBACK).coerceAtLeast(0L), now)
-        val event = UsageEvents.Event()
-        var interactive = false; var since = 0L; var total = 0L
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            when (event.eventType) {
-                UsageEvents.Event.SCREEN_INTERACTIVE -> if (!interactive) { interactive = true; since = event.timeStamp }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> if (interactive) {
-                    val clipped = maxOf(since, start)
-                    if (event.timeStamp > clipped) total += event.timeStamp - clipped
-                    interactive = false; since = 0L
-                }
+
+    fun currentReading(context: Context, mode: Int = WidgetPreferences.trackingMode(context)): ScreenTimeReading =
+        readings(context, setOf(mode)).getValue(mode)
+
+    /** Share one event scan across all requested tracking periods. */
+    fun readings(context: Context, modes: Set<Int>): Map<Int, ScreenTimeReading> {
+        val now = System.currentTimeMillis()
+        val bootAt = now - SystemClock.elapsedRealtime()
+        val starts = modes.associateWith { mode ->
+            when (mode) {
+                WidgetPreferences.SINCE_RESTART -> bootAt
+                WidgetPreferences.SINCE_FULL_CHARGE -> WidgetPreferences.lastFullCharge(context).takeIf { it > 0L }
+                else -> midnight(now)
             }
         }
-        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (interactive && power.isInteractive) {
-            val clipped = maxOf(since, start)
-            if (now > clipped) total += now - clipped
+        val earliest = starts.values.filterNotNull().filter { it < now }.minOrNull()
+        val timeline = if (earliest != null) timeline(context, earliest, now, now, bootAt) else ScreenTimeline()
+        return starts.mapValues { (_, start) ->
+            if (start == null) ScreenTimeReading() else timeline.reading(start, now)
         }
-        return total.coerceAtLeast(0L)
     }
+
+    /** The query end may extend beyond a historical requested range to close its last interval. */
+    internal fun timeline(context: Context, start: Long, queryEnd: Long, now: Long, bootAt: Long): ScreenTimeline {
+        val result = ScreenTimeline(bootAt)
+        if (queryEnd <= start || !hasUsageAccess(context)) return result
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val stream = try {
+            manager.queryEvents((start - SESSION_LOOKBACK).coerceAtLeast(0L), queryEnd)
+        } catch (_: SecurityException) { null } catch (_: IllegalStateException) { null }
+        // Android can return null before the user unlocks after boot.
+        val event = UsageEvents.Event()
+        while (stream != null && stream.hasNextEvent()) {
+            if (!stream.getNextEvent(event)) break
+            if (event.timeStamp <= queryEnd) result.event(event.timeStamp, event.eventType)
+        }
+        if (queryEnd == now && stream != null) {
+            val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            result.finishLive(now, power.isInteractive, bootAt)
+        }
+        return result
+    }
+
     fun modeLabel(mode: Int) = when (mode) {
         WidgetPreferences.SINCE_RESTART -> "SINCE RESTART"
         WidgetPreferences.SINCE_FULL_CHARGE -> "SINCE LAST CHARGE"
