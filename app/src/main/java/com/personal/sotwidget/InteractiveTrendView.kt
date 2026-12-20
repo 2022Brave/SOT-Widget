@@ -64,7 +64,7 @@ class InteractiveTrendView(
             }
             val track = FrameLayout(context).apply {
                 background = if (missing) surface(android.graphics.Color.TRANSPARENT, 8).apply {
-                    setStroke(dp(1), colors.secondary, dp(4).toFloat(), dp(3).toFloat())
+                    setStroke(dp(1), this@InteractiveTrendView.colors.secondary, dp(4).toFloat(), dp(3).toFloat())
                 } else surface(colors.border, 8)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
