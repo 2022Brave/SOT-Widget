@@ -16,7 +16,7 @@ class BootChargeReceiver : BroadcastReceiver() {
                 WidgetUpdater.reconcilePowerEvent(context)
             }
             Intent.ACTION_BOOT_COMPLETED -> {
-                ChargeTracker.syncChargingState(context)
+                ChargeTracker.onBootCompleted(context)
                 WidgetUpdater.schedule(context)
                 WidgetUpdater.refresh(context)
             }

@@ -205,4 +205,93 @@ class ChargeSessionPersistenceTest {
         assertEquals("100%", ChargeSession.levelLabel(100))
     }
 
+    @Test fun sessionTimeAndRateUseElapsedClockAndPersistPauseTemperatureAndEndReason() {
+        val context = RuntimeEnvironment.getApplication()
+        val start = ChargeMoment(1_800_000_000_000L, 100_000L, 7, "first")
+        ChargeTracker.sampleAt(context, b, start)
+        val pause = b.copy(level = 18, status = BatteryManager.BATTERY_STATUS_NOT_CHARGING, temperatureC = 23f)
+        ChargeTracker.sampleAt(context, pause, start.copy(wallMs = start.wallMs + 90_000L, elapsedMs = 190_000L))
+        val finalMoment = start.copy(wallMs = start.wallMs - 3_600_000L, elapsedMs = 400_000L, process = "second")
+        val final = b.copy(level = 20, temperatureC = 25.4f, chargeCounterUah = 1318000)
+        assertEquals(300_000L, ChargeTracker.sessionDurationAt(context, finalMoment))
+        assertEquals(36.0, ChargeTracker.sessionRateAt(context, final, finalMoment)!!, .001)
+        ChargeTracker.sampleAt(context, final.copy(plugged = 0, source = "On battery",
+            status = BatteryManager.BATTERY_STATUS_DISCHARGING), finalMoment)
+        val session = ChargeTracker.sessions(context).single()
+        assertEquals(300_000L, session.durationMs)
+        assertEquals(ChargeDurationBasis.ELAPSED, session.durationBasis)
+        assertEquals(ChargeEndReason.UNPLUGGED, session.endReason)
+        assertTrue(session.endedAt < session.startedAt)
+        assertEquals(true, session.pauseObserved)
+        assertEquals(20.8f, session.startTemperatureC!!, .001f)
+        assertEquals(25.4f, session.endTemperatureC!!, .001f)
+        assertEquals(49.0, session.chargeGainMah!!, .001)
+        assertEquals(36.0, session.observedRate!!, .001)
+        assertEquals(1, BatteryIntelligence.compare(listOf(session)).single().rateSessions)
+    }
+
+    @Test fun rebootClosesPriorObservationAtLastCheckpointWithoutBorrowingNewEndpoint() {
+        val context = RuntimeEnvironment.getApplication()
+        WidgetPreferences.setLastFullCharge(context, 1L)
+        val start = ChargeMoment(1_800_000_000_000L, 100_000L, 7, "first")
+        ChargeTracker.sampleAt(context, b, start)
+        val last = start.copy(wallMs = start.wallMs + 300_000L, elapsedMs = 400_000L)
+        ChargeTracker.sampleAt(context, b.copy(level = 20, chargeCounterUah = 1318000,
+            temperatureC = 22f, voltageMv = 4000, currentUa = 2000000), last)
+        val reboot = start.copy(wallMs = start.wallMs + 3_600_000L, elapsedMs = 800_000L, bootCount = 8, process = "second")
+        ChargeTracker.sampleAt(context, b.copy(level = 60, chargeCounterUah = 3600000), reboot)
+        val session = ChargeTracker.sessions(context).single()
+        assertEquals(ChargeEndReason.INTERRUPTED, session.endReason)
+        assertEquals(last.wallMs, session.endedAt)
+        assertEquals(300_000L, session.verifiedDurationMs)
+        assertEquals(20, session.endLevel)
+        assertEquals(49.0, session.chargeGainMah!!, .001)
+        assertEquals(8f, session.peakWatts, .001f)
+        assertNull(session.observedRate)
+        assertNull(BatteryIntelligence.compare(listOf(session)).single().gainRate)
+        assertTrue(ChargeTracker.isChargingSessionActive(context))
+        assertEquals(reboot.wallMs, ChargeTracker.sessionStart(context))
+        assertEquals(0, ChargeTracker.sessionGain(context, 60))
+        assertEquals(1L, ChargeTracker.lastChargeEndedAt(context))
+    }
+
+    @Test fun legacyWallDurationIsRetainedButNotTreatedAsVerifiedRate() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("sot_widget_charging", android.content.Context.MODE_PRIVATE).edit()
+            .putString("sessions", """[{"started":1000,"ended":601000,"duration":600000,"startLevel":17,"endLevel":20,"validatedPeakW":8,"charger":"AC"}]""")
+            .apply()
+        val legacy = ChargeTracker.sessions(context).single()
+        assertEquals(600_000L, legacy.durationMs)
+        assertEquals(ChargeDurationBasis.LEGACY_WALL, legacy.durationBasis)
+        assertEquals("0h 10m · legacy estimate", legacy.durationLabel)
+        assertNull(legacy.verifiedDurationMs)
+        assertNull(legacy.observedRate)
+        val stats = BatteryIntelligence.compare(listOf(legacy)).single()
+        assertEquals(8.0, stats.medianPeak!!, .001)
+        assertEquals(0, stats.rateSessions)
+    }
+
+    @Test fun clockRollbackDoesNotSuppressNewBatteryHistorySamples() {
+        val context = RuntimeEnvironment.getApplication()
+        val now = System.currentTimeMillis()
+        BatteryHistory.record(context, b, now + 3_600_000L)
+        BatteryHistory.record(context, b, now)
+        val stored = BatteryHistory.samplesBetween(context, now, now + 3_600_001L)
+        assertEquals(2, stored.size)
+        assertEquals(1, BatteryHistory.samples(context).size)
+        assertEquals(now, BatteryHistory.samples(context).single().timestamp)
+    }
+    @Test fun missingBootCountAndProcessLossDoesNotJoinUnverifiedSessions() {
+        val context = RuntimeEnvironment.getApplication()
+        val start = ChargeMoment(1_800_000_000_000L, 100_000L, -1, "first")
+        ChargeTracker.sampleAt(context, b, start)
+        val next = start.copy(wallMs = start.wallMs + 600_000L, elapsedMs = 700_000L, process = "second")
+        assertNull(ChargeTracker.sessionDurationAt(context, next))
+        ChargeTracker.sampleAt(context, b.copy(level = 25), next)
+        val session = ChargeTracker.sessions(context).single()
+        assertEquals(ChargeEndReason.INTERRUPTED, session.endReason)
+        assertEquals(17, session.endLevel)
+        assertNull(session.observedRate)
+        assertEquals(next.wallMs, ChargeTracker.sessionStart(context))
+    }
 }

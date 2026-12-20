@@ -26,12 +26,12 @@ object BatteryIntelligence {
     data class Source(val name:String,val sessions:Int,val medianPeak:Double?,val averageGain:Double?,
                       val gainRate:Double?,val rateSessions:Int)
     fun compare(sessions:List<ChargeSession>):List<Source> =
-        sessions.filter { it.endedAt>it.startedAt && it.durationMs>0L }
+        sessions.filter { it.startedAt > 0L && it.endedAt > 0L }
             .groupBy { it.charger.substringBefore(" · ").ifBlank { "Unknown" } }
             .map { (source,rows) ->
                 val peaks=rows.map { it.peakWatts.toDouble() }.filter { it.isFinite() && it>0 }.sorted()
                 val median=if(peaks.isEmpty()) null else (peaks[(peaks.size-1)/2]+peaks[peaks.size/2])/2.0
-                val gains=rows.filter { it.startLevel in 0..100 && it.endLevel in 0..100 }
+                val gains=rows.filter { it.endReason != ChargeEndReason.INTERRUPTED && it.startLevel in 0..100 && it.endLevel in 0..100 }
                 val qualified=gains.filter { it.observedRate != null }
                 val time=qualified.sumOf { it.durationMs }
                 val rate=if(time>0) qualified.sumOf { it.endLevel-it.startLevel }*3_600_000.0/time else null
