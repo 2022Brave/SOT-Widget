@@ -86,6 +86,9 @@ object ChargeTracker {
     private const val STICKY_SETTLE_MS = 10_000L
     private const val KEY_CYCLE_LAST_LEVEL = "cycle_last_level"
     private const val KEY_CYCLE_LAST_TIME = "cycle_last_time"
+    private const val KEY_CYCLE_LAST_ELAPSED = "cycle_last_elapsed"
+    private const val KEY_CYCLE_LAST_BOOT = "cycle_last_boot"
+    private const val KEY_CYCLE_LAST_PROCESS = "cycle_last_process"
     private const val KEY_CYCLE_LAST_PLUGGED = "cycle_last_plugged"
     private const val KEY_CYCLE_DISCHARGED_PERCENT = "cycle_discharged_percent"
 
@@ -101,16 +104,18 @@ object ChargeTracker {
     fun onPowerConnected(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         val moment = ChargeSessionClock.now(context)
         reconcileClock(context, moment)
+        invalidateBatteryContinuity(context)
         observeConnection(context, connected = true, fromBroadcast = true, moment = moment)
         // The connection broadcast can precede the updated battery sticky intent.
         // Let sample() start a session only after observing an explicit charging state.
-        if (snapshot.observationAvailable && snapshot.plugged != 0) sample(context, snapshot)
+        if (snapshot.observationAvailable && snapshot.plugged != 0) sampleAt(context, snapshot, moment)
     }
 
     @Synchronized
     fun onPowerDisconnected(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
         val moment = ChargeSessionClock.now(context)
         reconcileClock(context, moment)
+        invalidateBatteryContinuity(context)
         observeConnection(context, connected = false, fromBroadcast = true, moment = moment)
         if (isChargingSessionActive(context)) {
             // A stale or absent sticky snapshot is not proof of the end-level/counter.
@@ -119,7 +124,7 @@ object ChargeTracker {
                 if (confirmed) snapshot.remainingChargeUah else null, if (confirmed) temperature(snapshot) else null,
                 moment, ChargeEndReason.UNPLUGGED)
         }
-        if (snapshot.observationAvailable && snapshot.plugged == 0) sample(context, snapshot)
+        if (snapshot.observationAvailable && snapshot.plugged == 0) sampleAt(context, snapshot, moment)
     }
 
     /**
@@ -184,6 +189,7 @@ object ChargeTracker {
             p.edit().remove(KEY_CONNECTION_EVENT_ELAPSED).remove(KEY_CONNECTION_EVENT_BOOT).remove(KEY_CONNECTION_EVENT_PROCESS).apply()
         }
         reconcileClock(context, moment, bootEvent = true)
+        invalidateBatteryContinuity(context)
         sampleAt(context, snapshot, moment)
     }
 
@@ -194,8 +200,11 @@ object ChargeTracker {
     @Synchronized
     internal fun sampleAt(context: Context, snapshot: BatterySnapshot, moment: ChargeMoment) {
         reconcileClock(context, moment)
-        if (!snapshot.observationAvailable || !observeConnection(context, snapshot.plugged != 0, fromBroadcast = false, moment = moment)) return
-        recordCycleSample(context, snapshot)
+        if (!snapshot.observationAvailable || !observeConnection(context, snapshot.plugged != 0, fromBroadcast = false, moment = moment)) {
+            invalidateBatteryContinuity(context)
+            return
+        }
+        recordCycleSampleAt(context, snapshot, moment)
         val p = prefs(context)
         if (endsSession(snapshot)) {
             if (p.getLong(KEY_SESSION_START, 0L) > 0L) finishSession(context, snapshot.level, snapshot.remainingChargeUah,
@@ -423,36 +432,51 @@ object ChargeTracker {
      * 100 percentage points of discharge = one estimated equivalent full cycle.
      * Sampling is best-effort and deliberately kept separate from the hardware count.
      */
-    @Synchronized
-    fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) {
-        if (!snapshot.observationAvailable || snapshot.level !in 0..100) return
-        // Sampled from existing battery/charging events and the 15-minute worker.
-        // BatteryHistory internally rate-limits writes and retains up to thirty days.
-        BatteryHistory.record(context, snapshot)
+    private fun invalidateBatteryContinuity(context: Context) {
+        BatteryHistory.markDiscontinuity(context)
         val p = prefs(context)
-        val now = System.currentTimeMillis()
+        if (p.contains(KEY_CYCLE_LAST_TIME)) p.edit().remove(KEY_CYCLE_LAST_TIME)
+            .remove(KEY_CYCLE_LAST_ELAPSED).remove(KEY_CYCLE_LAST_BOOT).remove(KEY_CYCLE_LAST_PROCESS)
+            .remove(KEY_CYCLE_LAST_LEVEL).remove(KEY_CYCLE_LAST_PLUGGED).apply()
+    }
+
+    @Synchronized
+    fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) =
+        recordCycleSampleAt(context, snapshot, ChargeSessionClock.now(context))
+
+    @Synchronized
+    internal fun recordCycleSampleAt(context: Context, snapshot: BatterySnapshot, moment: ChargeMoment) {
+        if (!snapshot.observationAvailable || snapshot.level !in 0..100) {
+            invalidateBatteryContinuity(context)
+            return
+        }
+        // Reuse the exact observation moment instead of sampling a second clock.
+        BatteryHistory.recordAt(context, snapshot, moment)
+        val p = prefs(context)
         val previousLevel = p.getInt(KEY_CYCLE_LAST_LEVEL, -1)
-        val previousTime = p.getLong(KEY_CYCLE_LAST_TIME, 0L)
+        val previous = if (p.contains(KEY_CYCLE_LAST_ELAPSED)) ChargeMoment(
+            p.getLong(KEY_CYCLE_LAST_TIME, 0L), p.getLong(KEY_CYCLE_LAST_ELAPSED, -1L),
+            p.getInt(KEY_CYCLE_LAST_BOOT, -1), p.getString(KEY_CYCLE_LAST_PROCESS, "").orEmpty()) else null
+        val gap = previous?.let { BatteryHistoryIntervals.consistentElapsed(it, moment) }
         val wasPlugged = p.getBoolean(KEY_CYCLE_LAST_PLUGGED, true)
         val isPlugged = snapshot.plugged != 0
-
         if (!isPlugged && !wasPlugged && previousLevel in 0..100 &&
-            previousTime > 0L && now > previousTime && now - previousTime <= 24L * 60L * 60L * 1000L) {
+            gap != null && gap in 1L..BatteryHistoryIntervals.MAX_GAP_MS) {
             val discharged = (previousLevel - snapshot.level).coerceAtLeast(0)
             if (discharged > 0) {
                 val total = p.getFloat(KEY_CYCLE_DISCHARGED_PERCENT, 0f) + discharged.toFloat()
                 p.edit().putFloat(KEY_CYCLE_DISCHARGED_PERCENT, total).apply()
             }
         }
-
-        // Preserve discharge accounting while avoiding writes for unchanged readings.
-        if (previousLevel == snapshot.level && wasPlugged == isPlugged &&
-            previousTime > 0L && now >= previousTime && now - previousTime < 60_000L) return
-        // A plugged sample resets the discharge baseline. The first unplugged sample
-        // establishes a fresh baseline, so charging gains are never counted as discharge.
+        // Preserve the historical cumulative estimate; only the baseline resets
+        // across unavailable observations, power events, boot and clock changes.
+        if (previousLevel == snapshot.level && wasPlugged == isPlugged && gap != null && gap < 60_000L) return
         p.edit()
             .putInt(KEY_CYCLE_LAST_LEVEL, snapshot.level)
-            .putLong(KEY_CYCLE_LAST_TIME, now)
+            .putLong(KEY_CYCLE_LAST_TIME, moment.wallMs)
+            .putLong(KEY_CYCLE_LAST_ELAPSED, moment.elapsedMs)
+            .putInt(KEY_CYCLE_LAST_BOOT, moment.bootCount)
+            .putString(KEY_CYCLE_LAST_PROCESS, moment.process)
             .putBoolean(KEY_CYCLE_LAST_PLUGGED, isPlugged)
             .apply()
     }

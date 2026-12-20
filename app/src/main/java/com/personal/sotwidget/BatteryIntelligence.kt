@@ -1,7 +1,7 @@
 package com.personal.sotwidget
 
-/** Observed discharge only: no interpolation across gaps longer than an hour or
- * across known plugged samples. Split short intervals at calendar bucket boundaries. */
+/** Observed discharge only: same-boot, nearby, non-overlapping unplugged intervals.
+ * Split eligible elapsed intervals at calendar bucket boundaries. */
 object BatteryIntelligence {
     data class Drain(val points:Double,val observedMs:Long) {
         val rate:Double? get()=if(observedMs>0L) points*3_600_000.0/observedMs else null
@@ -9,16 +9,19 @@ object BatteryIntelligence {
     fun discharge(samples:List<BatteryHistorySample>,buckets:List<AnalyticsBucket>):List<Drain> {
         val points=DoubleArray(buckets.size)
         val observed=LongArray(buckets.size)
-        val sorted=samples.filter { it.level in 0..100 }.sortedBy { it.timestamp }
-        for((a,b) in sorted.zipWithNext()) {
-            val elapsed=b.timestamp-a.timestamp
-            if(a.plugged || b.plugged || elapsed !in 1L..3_600_000L) continue
-            val drop=(a.level-b.level).coerceAtLeast(0)
+        for(pair in BatteryHistoryIntervals.pairs(samples)) {
+            val a = pair.first; val b = pair.second
+            if(a.plugged || b.plugged || b.level > a.level) continue
+            val drop=a.level-b.level
+            val wall=b.timestamp-a.timestamp
             for((i,bucket) in buckets.withIndex()) {
-                val overlap=(minOf(b.timestamp,bucket.end)-maxOf(a.timestamp,bucket.start)).coerceAtLeast(0L)
-                if(overlap==0L) continue
-                points[i]+=drop*overlap.toDouble()/elapsed
-                observed[i]+=overlap
+                val from = maxOf(a.timestamp,bucket.start)
+                val to = minOf(b.timestamp,bucket.end)
+                if(to<=from) continue
+                points[i]+=drop*(to-from).toDouble()/wall
+                // Proportional allocation to calendar buckets, using elapsed
+                // duration for rate and avoiding cumulative rounding per bucket.
+                observed[i]+=pair.elapsedMs*(to-a.timestamp)/wall - pair.elapsedMs*(from-a.timestamp)/wall
             }
         }
         return buckets.indices.map { Drain(points[it],observed[it]) }
