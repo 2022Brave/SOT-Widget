@@ -130,9 +130,10 @@ object DashboardWidget {
             v.setContentDescription(R.id.dashboard_chart, if (week.isEmpty()) "No usage data" else
                 week.joinToString(", ") { it.label + " " + it.display + if (it.millis != null && !it.complete) " (partial)" else "" })
             v.setViewVisibility(R.id.dashboard_chart_days, View.GONE)
-            text(R.id.dashboard_apps_title, "TOP APPS · 7 DAYS", colors.secondary)
+            text(R.id.dashboard_apps_title, "RECORDED APPS · 7D", colors.secondary)
+            v.setContentDescription(R.id.dashboard_apps_title, "Recorded foreground app time over seven local dates. Incomplete observations may be missing.")
             v.setContentDescription(R.id.dashboard_chart_total, "Weekly recorded screen time. Open app analytics.")
-            text(R.id.dashboard_apps, if (hasAccess) "No app usage available" else "Usage access required", colors.secondary)
+            text(R.id.dashboard_apps, if (hasAccess) "No recorded app time" else "Usage access required", colors.secondary)
             v.setViewVisibility(R.id.dashboard_apps_title,if(showApps) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.dashboard_apps, if (showApps && apps.isEmpty()) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.dashboard_app_list, if (showApps && apps.isNotEmpty()) View.VISIBLE else View.GONE)
@@ -172,7 +173,7 @@ object DashboardWidget {
             setTextColor(R.id.dashboard_app_duration, accent)
             setImageViewBitmap(R.id.dashboard_app_bar, bars(listOf(app.millis.toFloat() / maxMillis.coerceAtLeast(1L)), accent, colors.border, 192, 8))
             setOnClickFillInIntent(R.id.dashboard_app_row, Intent().putExtra("open_app_package", app.packageName))
-            setContentDescription(R.id.dashboard_app_row, "${app.name}, ${SotCalculator.formattedTime(app.millis)}, open usage details")
+            setContentDescription(R.id.dashboard_app_row, "${app.name}, ${SotCalculator.formattedTime(app.millis)}, recorded foreground time, open usage details")
         }
     }
 

@@ -572,7 +572,7 @@ class MainActivity : Activity() {
         analyticsJob = analyticsExecutor.submit {
             val result = runCatching {
                 val current = RangeAnalytics.usage(appContext, range)
-                val previous = RangeAnalytics.usage(appContext, range.previous())
+                val previous = RangeAnalytics.usage(appContext, range.previous(), maxApps = 0)
                 val categories = current.apps.associate { it.packageName to RangeAnalytics.category(appContext, it.packageName) }
                 Triple(current, previous, categories)
             }
@@ -612,7 +612,8 @@ class MainActivity : Activity() {
             trend.addView(text(String.format(Locale.US, "%+.0f%% vs previous period", delta), 13, readableAccent(), true), params(5, 4))
         } else trend.addView(text("Comparison unavailable for partial days or incomplete records.", 11, muted(), false))
         val points = current.screen.map { slice ->
-            TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records", "Observed screen-on time")
+            TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records",
+                if (slice.complete) "Observed screen-on time" else "Incomplete event coverage")
         }
         if (points.isNotEmpty()) {
             trend.addView(InteractiveTrendView(this, points, themeColors(), readableAccent()), params(10, 4))
@@ -628,7 +629,10 @@ class MainActivity : Activity() {
                             (android.graphics.Color.green(border()) * (1 - intensity) + android.graphics.Color.green(accent()) * intensity).toInt(),
                             (android.graphics.Color.blue(border()) * (1 - intensity) + android.graphics.Color.blue(accent()) * intensity).toInt())
                         row.addView(text(point.label, 10, if (intensity > .55f) Color.BLACK else primary(), true).apply {
-                            gravity = Gravity.CENTER; background = shape(bg, 8, border())
+                            gravity = Gravity.CENTER
+                            background = if (point.value == null) shape(Color.TRANSPARENT, 8, muted()).apply {
+                                setStroke(dp(1), muted(), dp(4).toFloat(), dp(3).toFloat())
+                            } else shape(bg, 8, border())
                             contentDescription = point.label + ", " + point.formatted
                             setOnClickListener { android.widget.Toast.makeText(this@MainActivity, point.label + " · " + point.formatted, android.widget.Toast.LENGTH_SHORT).show() }
                         }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
@@ -694,7 +698,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
         renderRows()
-        apps.addView(text("App totals use observed foreground activity events and can overlap during split-screen use. Categories depend on app metadata.", 11, muted(), false), params(8, 0))
+        apps.addView(text("App totals include only recorded foreground intervals with observed endpoints. Open or missing activity history is excluded; totals can overlap in split-screen. Categories depend on app metadata.", 11, muted(), false), params(8, 0))
         host.addView(apps)
     }
 
@@ -1653,12 +1657,19 @@ class MainActivity : Activity() {
                 }
                 val exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())
                 add("Export", exportedAt, "App version", BuildConfig.VERSION_NAME, "Generated on this device")
-                UsageAnalytics.weekly(this).forEach { day ->
-                    add("Screen time", day.label, "Recorded daily total", day.display,
+                val weeklyUsage = UsageAnalytics.weeklySummary(this)
+                weeklyUsage.screen.forEach { day ->
+                    add("Screen time", day.date?.toString() ?: day.label, "Recorded daily total", day.display,
                         if (day.millis == null) "No observed interval" else if (day.complete) "Observed coverage" else "Partial event coverage")
                 }
-                UsageAnalytics.topApps(this, 50).forEach { app ->
-                    add("App usage · last 7 days", "", app.name, SotCalculator.formattedTime(app.millis), app.packageName)
+                val appDates = weeklyUsage.screen.firstOrNull()?.date?.let { first ->
+                    "$first to ${weeklyUsage.screen.last().date}"
+                }.orEmpty()
+                if (weeklyUsage.screen.isEmpty()) add("Screen time", "", "History", "Unavailable", "Usage access unavailable")
+                if (weeklyUsage.apps.isEmpty()) add("App usage · seven local dates", appDates, "History", "No records", "No completed foreground intervals available")
+                weeklyUsage.apps.forEach { app ->
+                    add("App usage · seven local dates", appDates, app.name, SotCalculator.formattedTime(app.millis),
+                        app.packageName + "; recorded foreground intervals only; history may be incomplete")
                 }
                 val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                 ChargeTracker.sessions(this).forEach { session ->
@@ -1948,8 +1959,8 @@ class MainActivity : Activity() {
         val context = applicationContext
         val job = analyticsExecutor.submit {
             val result = runCatching {
-                RangeAnalytics.usage(context, detailRange, app.packageName).selectedApp.map { slice ->
-                    TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records", "Observed foreground usage")
+                RangeAnalytics.usage(context, detailRange, app.packageName, maxApps = 0).selectedApp.map { slice ->
+                    TrendPoint(slice.bucket.label, slice.millis?.toFloat(), slice.millis?.let { SotCalculator.formattedTime(it) } ?: "No records", "Recorded foreground time · incomplete history possible")
                 }
             }
             if (Thread.currentThread().isInterrupted) return@submit

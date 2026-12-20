@@ -26,6 +26,11 @@ class InteractiveTrendViewTest {
         assertEquals("No samples", (chart.getChildAt(0) as TextView).text.toString())
         assertTrue(columns.getChildAt(1).isSelected)
         assertFalse(columns.getChildAt(2).isSelected)
+        assertEquals("Dashed bars · no records", (chart.getChildAt(3) as TextView).text.toString())
+        val zeroTrack = (columns.getChildAt(0) as LinearLayout).getChildAt(0)
+        val missingTrack = (columns.getChildAt(1) as LinearLayout).getChildAt(0)
+        assertNotEquals((zeroTrack.background as android.graphics.drawable.GradientDrawable).color?.defaultColor,
+            (missingTrack.background as android.graphics.drawable.GradientDrawable).color?.defaultColor)
         assertEquals(0f, chart.fraction(null), 0f)
         assertEquals(0f, chart.fraction(0f), 0f)
         assertEquals(0.8f, chart.fraction(80f), 0.001f)

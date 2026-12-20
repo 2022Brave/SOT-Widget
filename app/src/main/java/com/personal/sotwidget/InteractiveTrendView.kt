@@ -1,6 +1,5 @@
 package com.personal.sotwidget
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -8,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,7 +22,7 @@ class InteractiveTrendView(
     private val accent: Int,
     fixedMaximum: Float? = null
 ) : LinearLayout(context) {
-    private val maximum = (fixedMaximum ?: points.mapNotNull { it.value }.maxOrNull() ?: 0f)
+    private val maximum = (fixedMaximum ?: points.mapNotNull { it.value?.takeIf { value -> value.isFinite() } }.maxOrNull() ?: 0f)
         .takeIf { it.isFinite() && it > 0f } ?: 1f
     private val valueLabel = label("", 24f, accent, true)
     private val detailLabel = label("", 12f, colors.secondary, false)
@@ -53,6 +51,7 @@ class InteractiveTrendView(
             addView(scroll, LayoutParams(-1, -2).apply { topMargin = dp(12) })
         } else addView(row, LayoutParams(-1, -2).apply { topMargin = dp(12) })
         points.forEachIndexed { index, point ->
+            val missing = point.value?.isFinite() != true
             val column = LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -64,7 +63,9 @@ class InteractiveTrendView(
                 setOnClickListener { select(index) }
             }
             val track = FrameLayout(context).apply {
-                background = surface(colors.border, 8)
+                background = if (missing) surface(android.graphics.Color.TRANSPARENT, 8).apply {
+                    setStroke(dp(1), colors.secondary, dp(4).toFloat(), dp(3).toFloat())
+                } else surface(colors.border, 8)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             val ratio = fraction(point.value)
@@ -86,7 +87,9 @@ class InteractiveTrendView(
             fills.add(bar)
             captions.add(caption)
         }
-        val initial = points.indexOfLast { it.value != null }.takeIf { it >= 0 } ?: points.lastIndex
+        if (points.any { it.value?.isFinite() != true }) addView(label("Dashed bars · no records", 11f, colors.secondary, false),
+            LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        val initial = points.indexOfLast { it.value?.isFinite() == true }.takeIf { it >= 0 } ?: points.lastIndex
         if (initial >= 0) select(initial)
     }
 
