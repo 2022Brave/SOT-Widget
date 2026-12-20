@@ -15,7 +15,10 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { WidgetPreferences.clearWidget(context, it) }
+        appWidgetIds.forEach {
+            WidgetUpdater.revisions.forget(it)
+            WidgetPreferences.clearWidget(context, it)
+        }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -59,7 +62,10 @@ abstract class BaseSotWidgetProvider : AppWidgetProvider() {
                     SotWidgetRenderer.update(context, manager, intArrayOf(id), layoutRes, widgetKind)
                 }
             }
-            Intent.ACTION_USER_PRESENT -> WidgetUpdater.refresh(context)
+            Intent.ACTION_USER_PRESENT -> {
+                val pending = goAsync()
+                WidgetUpdater.refreshFromBroadcast(context, pending)
+            }
         }
     }
 

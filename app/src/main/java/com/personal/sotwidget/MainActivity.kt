@@ -162,7 +162,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.post(tick)
         WidgetUpdater.schedule(this)
-        WidgetUpdater.refresh(this)
+        WidgetUpdater.requestRefresh(this)
         if (UpdateManager.savedTargetVersionCode(this) > 0 &&
             BuildConfig.VERSION_CODE >= UpdateManager.savedTargetVersionCode(this)) {
             UpdateManager.clearDownload(this)
@@ -733,7 +733,7 @@ class MainActivity : Activity() {
                 if (widgetStyle == null) {
                     ChargingExperience.setStyle(this, style)
                     host.findViewWithTag<ChargingVisual>("charge_visual")?.setStyle(style)
-                    WidgetUpdater.refresh(this)
+                    WidgetUpdater.requestRefresh(this)
                 }
                 title.text = style.label
                 visual.setStyle(style)
@@ -806,7 +806,7 @@ class MainActivity : Activity() {
                 refreshStyleChoices()
                 visual.pulse()
                 if (screenResumed) chargeSounds?.play(ChargingEvent.PREVIEW)
-                WidgetUpdater.refresh(this)
+                WidgetUpdater.requestRefresh(this)
             }
         }
         refreshStyleChoices()
@@ -1130,7 +1130,7 @@ class MainActivity : Activity() {
             body.addView(text("Current goal · " + WidgetPreferences.goalLabel(this), 14, primary(), true))
             listOf(60, 120, 180, 240, 360, 480, 600, 720).forEach { minutes ->
                 settingChoice(body, "${minutes / 60} hours", WidgetPreferences.goalMinutes(this) == minutes) {
-                    WidgetPreferences.setGoalMinutes(this, minutes); WidgetUpdater.refresh(this); showTab()
+                    WidgetPreferences.setGoalMinutes(this, minutes); WidgetUpdater.requestRefresh(this); showTab()
                 }
             }
             body.addView(action("Set custom goal in minutes") {
@@ -1146,7 +1146,7 @@ class MainActivity : Activity() {
                     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val value = input.text.toString().toIntOrNull()
                         if (value == null || value !in 15..1440) input.error = "Enter 15–1440 minutes"
-                        else { WidgetPreferences.setGoalMinutes(this, value); WidgetUpdater.refresh(this); dialog.dismiss(); showTab() }
+                        else { WidgetPreferences.setGoalMinutes(this, value); WidgetUpdater.requestRefresh(this); dialog.dismiss(); showTab() }
                     }
                 }
                 dialog.show()
@@ -1159,7 +1159,7 @@ class MainActivity : Activity() {
             body.addView(text("GLOBAL DEFAULTS", 10, muted(), true).apply { setPadding(dp(4), 0, 0, dp(5)) })
             SotTheme.choices.forEach {
                 settingChoice(body, it.first, WidgetPreferences.theme(this) == it.second) {
-                    WidgetPreferences.setTheme(this, it.second); WidgetUpdater.refresh(this); showTab()
+                    WidgetPreferences.setTheme(this, it.second); WidgetUpdater.requestRefresh(this); showTab()
                 }
             }
             separator(body)
@@ -1167,14 +1167,14 @@ class MainActivity : Activity() {
             listOf("Electric Cyan" to WidgetPreferences.ACCENT_CYAN, "Emerald" to WidgetPreferences.ACCENT_EMERALD,
                 "Violet" to WidgetPreferences.ACCENT_VIOLET, "Amber" to WidgetPreferences.ACCENT_AMBER).forEach {
                 settingChoice(body, it.first, WidgetPreferences.accent(this) == it.second) {
-                    WidgetPreferences.setAccent(this, it.second); WidgetUpdater.refresh(this); showTab()
+                    WidgetPreferences.setAccent(this, it.second); WidgetUpdater.requestRefresh(this); showTab()
                 }
             }
             separator(body)
             body.addView(text("WIDGET CORNERS", 10, muted(), true))
             listOf("Soft" to WidgetPreferences.CORNER_SOFT, "Rounded" to WidgetPreferences.CORNER_ROUNDED, "Pill" to WidgetPreferences.CORNER_PILL).forEach {
                 settingChoice(body, it.first, WidgetPreferences.corner(this) == it.second) {
-                    WidgetPreferences.setCorner(this, it.second); WidgetUpdater.refresh(this); showTab()
+                    WidgetPreferences.setCorner(this, it.second); WidgetUpdater.requestRefresh(this); showTab()
                 }
             }
             body.addView(text("These are defaults for new and uncustomised widgets. Long-press a widget and open its settings to override theme, colour, corners, opacity and tracking period individually.", 11, muted(), false).apply {
@@ -1257,7 +1257,7 @@ class MainActivity : Activity() {
             ChargingStyle.values().forEach { style ->
                 settingChoice(body, style.label, ChargingExperience.style(this) == style) {
                     ChargingExperience.setStyle(this, style)
-                    WidgetUpdater.refresh(this)
+                    WidgetUpdater.requestRefresh(this)
                     showTab()
                 }
             }
@@ -1395,7 +1395,7 @@ class MainActivity : Activity() {
 
     private fun option(parent: LinearLayout, title: String, mode: Int) {
         settingChoice(parent, title, WidgetPreferences.trackingMode(this) == mode) {
-            WidgetPreferences.setTrackingMode(this, mode); WidgetUpdater.refresh(this); showTab()
+            WidgetPreferences.setTrackingMode(this, mode); WidgetUpdater.requestRefresh(this); showTab()
         }
     }
 
@@ -1764,7 +1764,7 @@ class MainActivity : Activity() {
         if (widgetChargeKey != lastWidgetChargeKey || (b.observationAvailable && now - lastWidgetRefreshAt >= 30_000L)) {
             lastWidgetChargeKey = widgetChargeKey
             lastWidgetRefreshAt = now
-            WidgetUpdater.refresh(this)
+            WidgetUpdater.requestRefresh(this)
         }
         val chargeBoundary = ChargeTracker.lastChargeEndedAt(this)
         if (chargeBoundary != cachedChargeBoundary) {

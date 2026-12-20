@@ -16,8 +16,20 @@ import android.widget.RemoteViews
 object SotWidgetRenderer {
     enum class Kind { COMPACT, RING, CARD }
     fun update(context: Context, manager: AppWidgetManager, ids: IntArray, layout: Int, kind: Kind,
-               data: WidgetRefreshData = WidgetRefreshData(context)) {
+               data: WidgetRefreshData = WidgetRefreshData(context, ids.map { WidgetPreferences.trackingMode(context, it) }.toSet()),
+               revisions: Map<Int, Long> = WidgetUpdater.revisions.begin(ids)) {
         if (ids.isEmpty()) return
+        val provider = when (kind) {
+            Kind.CARD -> SotCardWidgetProvider::class.java
+            Kind.RING -> SotRingWidgetProvider::class.java
+            Kind.COMPACT -> SotCompactWidgetProvider::class.java
+        }
+        fun publish(id: Int, views: RemoteViews) {
+            WidgetUpdater.revisions.publish(id, revisions[id]) {
+                if (manager.getAppWidgetInfo(id)?.provider == android.content.ComponentName(context, provider))
+                    manager.updateAppWidget(id, views)
+            }
+        }
         val battery = data.battery
         val hasAccess = data.hasAccess
         val todayReading = data.today
@@ -153,7 +165,7 @@ object SotWidgetRenderer {
             } else {
                 createViews(widthDp, heightDp)
             }
-            manager.updateAppWidget(id, views)
+            publish(id, views)
             } catch (error: Exception) {
                 Log.e("SotWidgetRenderer", "Widget $id failed to render; applying safe fallback.", error)
                 try {
@@ -167,7 +179,7 @@ object SotWidgetRenderer {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     fallback.setOnClickPendingIntent(R.id.widget_fallback_root, pending)
-                    manager.updateAppWidget(id, fallback)
+                    publish(id, fallback)
                 } catch (fallbackError: Exception) {
                     Log.e("SotWidgetRenderer", "Safe fallback failed for widget $id.", fallbackError)
                 }

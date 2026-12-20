@@ -18,8 +18,10 @@ class BootChargeReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> {
                 ChargeTracker.onBootCompleted(context)
                 WidgetUpdater.schedule(context)
-                WidgetUpdater.refresh(context)
             }
+            else -> return
         }
+        val pending = goAsync()
+        WidgetUpdater.refreshFromBroadcast(context, pending)
     }
 }

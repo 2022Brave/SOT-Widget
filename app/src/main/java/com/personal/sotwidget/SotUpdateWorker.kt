@@ -6,8 +6,7 @@ import androidx.work.WorkerParameters
 
 class SotUpdateWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        ChargeTracker.syncChargingState(applicationContext)
-        WidgetUpdater.refresh(applicationContext)
+        WidgetUpdater.refreshBlocking(applicationContext, observeEvenWithoutWidgets = true)
         return Result.success()
     }
 }
