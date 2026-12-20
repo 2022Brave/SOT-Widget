@@ -294,4 +294,28 @@ class ChargeSessionPersistenceTest {
         assertNull(session.observedRate)
         assertEquals(next.wallMs, ChargeTracker.sessionStart(context))
     }
+    @Test fun historyCaptureAndCycleBaselineBreakAcrossUnknownStateAndClockChanges() {
+        val context = RuntimeEnvironment.getApplication()
+        val wall = 1_800_000_000_000L
+        val battery = b.copy(plugged = 0, status = android.os.BatteryManager.BATTERY_STATUS_DISCHARGING, source = "On battery", level = 80)
+        fun sample(level:Int, elapsed:Long, time:Long=wall+elapsed, boot:Int=1, available:Boolean=true) =
+            ChargeTracker.sampleAt(context, battery.copy(level=level, observationAvailable=available),
+                ChargeMoment(time,elapsed,boot,"test"))
+        sample(80,0)
+        sample(79,300_000)
+        sample(78,301_000, available=false)
+        sample(77,302_000)
+        sample(76,602_000)
+        sample(75,902_000,time=wall+3_000_000)
+        sample(74,1_202_000,time=wall+3_300_000)
+        sample(73,1_000,time=wall+3_600_000,boot=2)
+        val rows=BatteryHistory.samplesBetween(context,wall,wall+4_000_000)
+        assertEquals(7,rows.size)
+        assertTrue(rows.all { it.hasIntervalProvenance })
+        assertEquals(listOf(1L,2L,3L,4L,5L,6L,7L),rows.map { it.sequence })
+        val pairs=BatteryHistoryIntervals.pairs(rows)
+        assertEquals(listOf(80 to 79,77 to 76,75 to 74),pairs.map { it.first.level to it.second.level })
+        assertEquals(3f,ChargeTracker.estimatedDischargedPercent(context),.001f)
+    }
+
 }

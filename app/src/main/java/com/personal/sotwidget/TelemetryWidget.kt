@@ -159,11 +159,11 @@ object TelemetryWidget {
             views.setContentDescription(R.id.telemetry_history_title, "Recorded history, "+WidgetHistoryPeriod.label(period)+". Tap to cycle 24 hours, 7 days, and 30 days.")
 
             val samples = history.filter { it.level in 0..100 }
-            val connected = samples.zipWithNext().any { (a, b) -> b.timestamp - a.timestamp in 1L..3_600_000L }
+            val hasSamples = samples.isNotEmpty()
             // At spacious sizes only, render one static style image. No launcher animation loop.
             val styleArt = charging && shouldShowArtwork(width, height, context.resources.configuration.fontScale,
                 WidgetPreferences.showChargingArtwork(context, id))
-            views.setViewVisibility(R.id.telemetry_chart, if ((!charging && connected) || styleArt) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.telemetry_chart, if ((!charging && hasSamples) || styleArt) View.VISIBLE else View.GONE)
             if (styleArt) {
                 val art = data?.chargingArtwork(chargingStyle, theme, accent)
                     ?: Bitmap.createBitmap(220, 220, Bitmap.Config.ARGB_8888).also {
@@ -171,12 +171,12 @@ object TelemetryWidget {
                     }
                 views.setImageViewBitmap(R.id.telemetry_chart, art)
                 views.setContentDescription(R.id.telemetry_chart, chargingStyle.label + " · Open charging visualization")
-            } else if (!charging && connected) {
+            } else if (!charging && hasSamples) {
                 views.setImageViewBitmap(R.id.telemetry_chart,
                     data?.cachedBitmap("telemetry-trend", period, accent, colors.border) {
                         trend(samples, accent, colors.border, period, data.wallNow)
                     } ?: trend(samples, accent, colors.border, period, System.currentTimeMillis()))
-                views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last "+WidgetHistoryPeriod.label(period))
+                views.setContentDescription(R.id.telemetry_chart, "Recorded battery level points, linked only when interval evidence is available, over the last "+WidgetHistoryPeriod.label(period))
             }
             val details = if (charging) {
                 if (sessions.isEmpty()) "No sessions recorded" else sessions.joinToString("\n") {
@@ -185,7 +185,7 @@ object TelemetryWidget {
                     "$start → $end  ·  " + it.durationLabel + (if (it.endReason == ChargeEndReason.INTERRUPTED) " · Interrupted" else "") +
                         (if (it.peakWatts > 0f) "  ·  " + number(it.peakWatts, "%.1f W") else "")
                 }
-            } else if (!connected) "Not enough recorded samples" else
+            } else if (!hasSamples) "Not enough recorded samples" else
                 "Recorded range  ${samples.minOf { it.level }}–${samples.maxOf { it.level }}%"
             text(R.id.telemetry_history, details, colors.primary)
         }
@@ -236,14 +236,14 @@ object TelemetryWidget {
         val duration=WidgetHistoryPeriod.durationMs(days)
         val start = end - duration
         p.color = accent; p.strokeWidth = 3f; p.strokeCap = Paint.Cap.ROUND
-        samples.zipWithNext().forEach { (a, z) ->
-            // Avoid pretending to know what occurred across long sampling gaps.
-            if (z.timestamp - a.timestamp in 1L..60L * 60L * 1000L) {
-                fun x(t: Long) = 3f + ((t - start).toDouble() / duration).coerceIn(0.0, 1.0).toFloat() * 414f
-                fun y(level: Int) = 96f - level * .92f
-                c.drawLine(x(a.timestamp), y(a.level), x(z.timestamp), y(z.level), p)
-            }
+        fun x(t: Long) = 3f + ((t - start).toDouble() / duration).coerceIn(0.0, 1.0).toFloat() * 414f
+        fun y(level: Int) = 96f - level * .92f
+        BatteryHistoryIntervals.pairs(samples).forEach { pair ->
+            val a = pair.first; val z = pair.second
+            c.drawLine(x(a.timestamp), y(a.level), x(z.timestamp), y(z.level), p)
         }
+        // Retain legacy samples as individual observations, never inferred lines.
+        samples.forEach { c.drawCircle(x(it.timestamp), y(it.level), 2f, p) }
         return b
     }
 }

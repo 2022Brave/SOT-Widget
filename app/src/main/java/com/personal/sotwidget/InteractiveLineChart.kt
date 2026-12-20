@@ -10,7 +10,8 @@ import android.view.Gravity
 
 /** A selectable line chart; missing observations break the line, never interpolate. */
 class InteractiveLineChart(context: Context, private val points: List<TrendPoint>,
-    private val colors: SotTheme.Colors, private val accent: Int, fixedMaximum: Float? = null) : LinearLayout(context) {
+    private val colors: SotTheme.Colors, private val accent: Int, fixedMaximum: Float? = null,
+    private val connectPoints: Boolean = true) : LinearLayout(context) {
     private val finite = points.mapNotNull { it.value?.takeIf { v -> v.isFinite() } }
     private val minimum = if (fixedMaximum == null) minOf(0f, finite.minOrNull() ?: 0f) else 0f
     private val maximum = (fixedMaximum ?: finite.maxOrNull() ?: 1f).coerceAtLeast(minimum + 1f)
@@ -51,11 +52,11 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
             canvas.save()
             canvas.clipRect(0f, 0f, pad + w * reveal + pad * reveal, height.toFloat())
             paint.color = accent; paint.strokeWidth = 3 * resources.displayMetrics.density; paint.strokeCap = Paint.Cap.ROUND
-            for (i in 1 until points.size) {
+            if (connectPoints) for (i in 1 until points.size) {
                 val a = points[i - 1].value; val b = points[i].value
                 if (a != null && b != null && a.isFinite() && b.isFinite()) canvas.drawLine(x(i - 1), y(a), x(i), y(b), paint)
             }
-            points.forEachIndexed { i, p -> p.value?.takeIf { it.isFinite() }?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else 2 * resources.displayMetrics.density, paint) } }
+            points.forEachIndexed { i, p -> p.value?.takeIf { it.isFinite() }?.let { canvas.drawCircle(x(i), y(it), if (i == selected) 5 * resources.displayMetrics.density else (if (connectPoints) 2f else 3.5f) * resources.displayMetrics.density, paint) } }
             canvas.restore()
             if (selected in points.indices) {
                 paint.color = colors.secondary; paint.strokeWidth = resources.displayMetrics.density
@@ -98,7 +99,8 @@ class InteractiveLineChart(context: Context, private val points: List<TrendPoint
     init {
         orientation = VERTICAL
         addView(label); addView(detail)
-        plot.contentDescription = "Recorded history line chart. Drag horizontally or use previous and next buttons to inspect observations."
+        plot.contentDescription = (if (connectPoints) "Recorded history line chart." else "Recorded observations, shown as separate points.") +
+            " Drag horizontally or use previous and next buttons to inspect observations."
         addView(plot, LayoutParams(-1, (140 * resources.displayMetrics.density).toInt()))
         val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
         for ((name, offset) in listOf("‹ Previous" to -1, "Next ›" to 1)) {

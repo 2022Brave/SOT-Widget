@@ -17,8 +17,24 @@ data class BatteryHistorySample(
     val currentAvailable: Boolean = false,
     val activelyCharging: Boolean = false,
     val chargeCounterUah: Int? = null,
-    val reportedSignedCurrentMa: Float? = null
+    val reportedSignedCurrentMa: Float? = null,
+    val elapsedMs: Long? = null,
+    val bootCount: Int? = null,
+    val processToken: String? = null,
+    val sequence: Long? = null,
+    val segment: Long? = null
 ) {
+    internal fun moment(): ChargeMoment? = elapsedMs?.takeIf { it >= 0L }?.let {
+        ChargeMoment(timestamp, it, bootCount ?: -1, processToken.orEmpty())
+    }
+    val hasIntervalProvenance: Boolean get() =
+        elapsedMs != null && sequence != null && segment != null && ((bootCount ?: -1) >= 0 || !processToken.isNullOrEmpty())
+
+    // A missing legacy temperature was sometimes stored as zero. New samples
+    // use a separate sentinel; a genuinely reported zero is then meaningful.
+    val observedTemperatureC: Float? get() = temperatureC.takeIf {
+        it.isFinite() && it in -30f..100f && (it != 0f || hasIntervalProvenance)
+    }
     // Older builds recorded absolute current and cannot prove positive net charging.
     // Require signed evidence and agreement with the stored power in documented units.
     val validatedChargingPowerW: Float? get() {
@@ -42,6 +58,12 @@ object BatteryHistory {
     private const val KEY_LAST_PLUGGED = "last_plugged"
     private const val KEY_LAST_SOURCE = "last_source"
     private const val KEY_LAST_STATUS = "last_status"
+    private const val KEY_LAST_ELAPSED = "last_elapsed"
+    private const val KEY_LAST_BOOT = "last_boot"
+    private const val KEY_LAST_PROCESS = "last_process"
+    private const val KEY_SEQUENCE = "sequence"
+    private const val KEY_SEGMENT = "segment"
+    private const val KEY_BREAK_PENDING = "break_pending"
     private const val SAMPLE_INTERVAL_MS = 15L * 60L * 1000L
     private const val RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
     private const val MAX_SAMPLES = 6000
@@ -50,10 +72,28 @@ object BatteryHistory {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
-    fun record(context: Context, snapshot: BatterySnapshot, now: Long = System.currentTimeMillis()) {
-        if (!snapshot.observationAvailable || snapshot.level !in 0..100) return
+    fun markDiscontinuity(context: Context) {
         val p = prefs(context)
+        if (!p.getBoolean(KEY_BREAK_PENDING, false)) p.edit().putBoolean(KEY_BREAK_PENDING, true).apply()
+    }
+
+    fun record(context: Context, snapshot: BatterySnapshot, now: Long = System.currentTimeMillis()) =
+        recordAt(context, snapshot, ChargeSessionClock.now(context).copy(wallMs = now))
+
+    @Synchronized
+    internal fun recordAt(context: Context, snapshot: BatterySnapshot, moment: ChargeMoment) {
+        if (!snapshot.observationAvailable || snapshot.level !in 0..100) {
+            markDiscontinuity(context)
+            return
+        }
+        val p = prefs(context)
+        val now = moment.wallMs
         val lastTime = p.getLong(KEY_LAST_SAMPLE_TIME, 0L)
+        val previous = if (p.contains(KEY_LAST_ELAPSED)) ChargeMoment(lastTime,
+            p.getLong(KEY_LAST_ELAPSED, -1L), p.getInt(KEY_LAST_BOOT, -1),
+            p.getString(KEY_LAST_PROCESS, "").orEmpty()) else null
+        val gap = previous?.let { BatteryHistoryIntervals.consistentElapsed(it, moment) }
+        val discontinuity = p.getBoolean(KEY_BREAK_PENDING, false) || (lastTime > 0L && gap == null)
         val lastLevel = p.getInt(KEY_LAST_LEVEL, -1)
         val lastTemperature = p.getFloat(KEY_LAST_TEMPERATURE, -1f)
         val lastPlugged = p.getBoolean(KEY_LAST_PLUGGED, true)
@@ -62,16 +102,18 @@ object BatteryHistory {
             p.getString(KEY_LAST_SOURCE, snapshot.source) != snapshot.source ||
             p.getInt(KEY_LAST_STATUS, snapshot.status) != snapshot.status
         val meaningfulChange = lastTime == 0L ||
-            stateChanged ||
+            discontinuity || stateChanged ||
             abs(lastLevel - snapshot.level) >= 1 ||
             (snapshot.hasTemperature && lastTemperature in -30f..100f && abs(lastTemperature - snapshot.temperatureC) >= 1f)
         // This fast path runs on the live one-second tracker tick. Avoid parsing the
         // stored history unless a sample is actually due.
-        if (lastTime > 0L && now - lastTime in 0L until SAMPLE_INTERVAL_MS && !meaningfulChange) return
+        if (!discontinuity && gap != null && gap < SAMPLE_INTERVAL_MS && !meaningfulChange) return
 
-        // Limit high-frequency level/temperature changes; preserve plug transitions.
-        if (lastTime > 0L && now - lastTime in 0L..299_999L && !stateChanged) return
+        // Limit high-frequency level/temperature changes; preserve boundaries.
+        if (!discontinuity && gap != null && gap < 300_000L && !stateChanged) return
         val stored = parse(p.getString(KEY_SAMPLES, "[]"))
+        val sequence = p.getLong(KEY_SEQUENCE, 0L) + 1L
+        val segment = p.getLong(KEY_SEGMENT, 0L) + if (discontinuity) 1L else 0L
         val sample = BatteryHistorySample(
             timestamp = now,
             level = snapshot.level,
@@ -84,12 +126,16 @@ object BatteryHistory {
             currentAvailable = snapshot.chargingPowerW != null,
             activelyCharging = snapshot.status == android.os.BatteryManager.BATTERY_STATUS_CHARGING,
             chargeCounterUah = snapshot.remainingChargeUah,
-            reportedSignedCurrentMa = snapshot.signedCurrentMa
+            reportedSignedCurrentMa = snapshot.signedCurrentMa,
+            elapsedMs = moment.elapsedMs, bootCount = moment.bootCount, processToken = moment.process,
+            sequence = sequence, segment = segment
         )
-        val cutoff = now - RETENTION_MS
-        val retained = (stored.filter { it.timestamp >= cutoff } + sample)
-            .sortedBy { it.timestamp }
-            .takeLast(MAX_SAMPLES)
+        // Keep capture order through wall-clock changes. Only prune by age when
+        // elapsed age is proven; otherwise the existing sample cap bounds history.
+        val retained = (stored.filter {
+            val age = it.moment()?.let { previousMoment -> moment.elapsedSince(previousMoment) }
+            age == null || age <= RETENTION_MS
+        } + sample).takeLast(MAX_SAMPLES)
         val array = JSONArray()
         retained.forEach { item ->
             array.put(JSONObject().apply {
@@ -105,11 +151,22 @@ object BatteryHistory {
                 put("activelyCharging", item.activelyCharging)
                 item.chargeCounterUah?.let { put("counterUah", it) }
                 item.reportedSignedCurrentMa?.let { put("signedCurrentMa", it.toDouble()) }
+                item.elapsedMs?.let { put("elapsed", it) }
+                item.bootCount?.let { put("boot", it) }
+                item.processToken?.let { put("process", it) }
+                item.sequence?.let { put("seq", it) }
+                item.segment?.let { put("segment", it) }
             })
         }
         p.edit()
             .putString(KEY_SAMPLES, array.toString())
             .putLong(KEY_LAST_SAMPLE_TIME, now)
+            .putLong(KEY_LAST_ELAPSED, moment.elapsedMs)
+            .putInt(KEY_LAST_BOOT, moment.bootCount)
+            .putString(KEY_LAST_PROCESS, moment.process)
+            .putLong(KEY_SEQUENCE, sequence)
+            .putLong(KEY_SEGMENT, segment)
+            .remove(KEY_BREAK_PENDING)
             .putInt(KEY_LAST_LEVEL, snapshot.level)
             .putFloat(KEY_LAST_TEMPERATURE, snapshot.temperatureC)
             .putBoolean(KEY_LAST_PLUGGED, plugged)
@@ -141,7 +198,7 @@ object BatteryHistory {
             BatteryHistorySample(
                 timestamp = time,
                 level = level,
-                temperatureC = item.optDouble("temp", 0.0).toFloat(),
+                temperatureC = item.optDouble("temp", Double.NaN).toFloat(),
                 voltageV = item.optDouble("voltage", 0.0).toFloat(),
                 currentMa = item.optDouble("current", 0.0).toFloat(),
                 powerW = item.optDouble("power", 0.0).toFloat(),
@@ -150,7 +207,12 @@ object BatteryHistory {
                 currentAvailable = item.optBoolean("currentAvailable", false),
                 activelyCharging = item.optBoolean("activelyCharging", false),
                 chargeCounterUah = item.optInt("counterUah", -1).takeIf { it > 0 },
-                reportedSignedCurrentMa = item.optDouble("signedCurrentMa", Double.NaN).toFloat().takeIf { it.isFinite() }
+                reportedSignedCurrentMa = item.optDouble("signedCurrentMa", Double.NaN).toFloat().takeIf { it.isFinite() },
+                elapsedMs = item.optLong("elapsed", -1L).takeIf { it >= 0L },
+                bootCount = item.optInt("boot", -1).takeIf { item.has("boot") },
+                processToken = item.optString("process", "").takeIf { it.isNotEmpty() },
+                sequence = item.optLong("seq", -1L).takeIf { it > 0L },
+                segment = item.optLong("segment", -1L).takeIf { it >= 0L }
             )
         }
     }

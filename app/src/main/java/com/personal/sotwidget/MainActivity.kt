@@ -955,7 +955,7 @@ class MainActivity : Activity() {
             TrendPoint(bucket.label, peak, peak?.let { String.format(Locale.US, "%.1f W", it) } ?: "No samples", "Highest sampled charging power in interval")
         }
         if (samples.isEmpty()) power.addView(text("No valid power samples. Battery level and session duration are still tracked.", 14, primary(), true), params(10, 0))
-        else if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent()), params(10, 0))
+        else if (powerPoints.isNotEmpty()) power.addView(InteractiveLineChart(this, powerPoints, themeColors(), readableAccent(), connectPoints = false), params(10, 0))
         power.addView(text("Uses samples with valid voltage and positive signed current; earlier unverified readings and brief missed peaks are excluded.", 11, muted(), false), params(8, 0))
         host.addView(power)
     }
@@ -1034,14 +1034,15 @@ class MainActivity : Activity() {
         val start=batteryRange.start()
         val end=batteryRange.end()
         val buckets=RangeAnalytics.buckets(batteryRange)
-        val drainSamples=BatteryHistory.samplesBetween(this,start-3_600_000L,end)
-        val samples=drainSamples.filter { it.timestamp>=start }
+        val drainSamples=BatteryHistory.samplesBetween(this,start-3_600_000L,
+            minOf(end+3_600_000L,System.currentTimeMillis()+1L))
+        val samples=drainSamples.filter { it.timestamp in start until end }
         val drainStats=BatteryIntelligence.discharge(drainSamples,buckets)
         val points = buckets.mapIndexed { index,bucket ->
             val readings = samples.filter { it.timestamp >= bucket.start && it.timestamp < bucket.end }
             val drain=drainStats[index]
             val value: Float? = when (batteryMetric) {
-                "Temperature" -> readings.map { it.temperatureC }.filter { it.isFinite() && it in -30f..100f && it != 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                "Temperature" -> readings.mapNotNull { it.observedTemperatureC }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
                 "Voltage" -> readings.map { it.voltageV }.filter { it.isFinite() && it in 2f..20f }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
                 "Drain" -> drain.rate?.toFloat()
                 else -> readings.lastOrNull()?.level?.toFloat()
@@ -1057,8 +1058,8 @@ class MainActivity : Activity() {
                 else "${readings.size} recorded readings")
         }
         if (points.isNotEmpty()) trend.addView(InteractiveLineChart(this, points, themeColors(), readableAccent(),
-            if (batteryMetric == "Level") 100f else null), params(10, 4))
-        trend.addView(text("History accumulates locally for up to 30 days, subject to sample limits and Android background restrictions. Drain is an estimate from nearby unplugged readings; gaps are not interpolated.", 11, muted(), false), params(8, 0))
+            if (batteryMetric == "Level") 100f else null, connectPoints = false), params(10, 4))
+        trend.addView(text("History shows up to 30 days of locally recorded points. Drain uses nearby unplugged samples with same-boot elapsed-time evidence; older unlinked readings remain visible.", 11, muted(), false), params(8, 0))
         host.addView(trend,params(0,12))
         val discharge=card()
         discharge.addView(text("OBSERVED DISCHARGE",10,muted(),true))
@@ -1068,8 +1069,8 @@ class MainActivity : Activity() {
         metric(discharge,if(observed>0) String.format(Locale.US,"%.1f pp/h",pointsLost*3_600_000.0/observed) else "Insufficient data","Sampled unplugged drain rate",25,readableAccent(),null)
         metric(discharge,if(observed>0) String.format(Locale.US,"%.1f pp",pointsLost) else "Unavailable","Observed discharge in selected period",18,primary(),null)
         metric(discharge,SotCalculator.formattedTime(observed),"Sampled unplugged time",18,primary(),null)
-        if(duration>0L) metric(discharge,String.format(Locale.US,"%.0f%%",observed*100.0/duration),"Share of selected time covered by usable unplugged intervals",16,primary(),null)
-        discharge.addView(text("Only nearby unplugged samples are used. Short intervals crossing a calendar boundary are apportioned by duration. Missing intervals and charging time are not counted as zero drain.",11,muted(),false),params(8,0))
+        if(duration>0L) metric(discharge,String.format(Locale.US,"%.0f%%",(observed*100.0/duration).coerceIn(0.0,100.0)),"Share of selected time covered by usable unplugged intervals",16,primary(),null)
+        discharge.addView(text("Only consecutive, nearby unplugged observations on the same boot are used. Clock changes, gaps and unexplained level increases break rate estimates. Calendar-boundary shares are estimates; missing time is not zero drain.",11,muted(),false),params(8,0))
         host.addView(discharge)
     }
 
@@ -1704,12 +1705,13 @@ class MainActivity : Activity() {
                 BatteryHistory.samples(this).forEach { sample ->
                     add("Battery history", dateFormat.format(java.util.Date(sample.timestamp)), "Battery level",
                         sample.level.toString() + "%",
-                        String.format(Locale.US, "Temperature=%s; Voltage=%s; ReportedSignedCurrent=%s; ValidatedChargingPower=%s; Source=%s; Counter=%s; LegacyUnverifiedPower=%s",
-                            if (sample.temperatureC in -30f..100f) String.format(Locale.US, "%.1f°C", sample.temperatureC) else "Unavailable", if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
+                        String.format(Locale.US, "Temperature=%s; Voltage=%s; ReportedSignedCurrent=%s; ValidatedChargingPower=%s; Source=%s; Counter=%s; LegacyUnverifiedPower=%s; IntervalProvenance=%s",
+                            sample.observedTemperatureC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "Unavailable", if (sample.voltageV > 0f) String.format(Locale.US, "%.3fV", sample.voltageV) else "Unavailable",
                             sample.reportedSignedCurrentMa?.let { String.format(Locale.US, "%.1fmA", it) } ?: "Unavailable",
                             sample.validatedChargingPowerW?.let { String.format(Locale.US, "%.2fW", it) } ?: "Unavailable", sample.source,
                             sample.chargeCounterUah?.let { String.format(Locale.US, "%.1fmAh", it / 1000.0) } ?: "Unavailable",
-                             sample.unverifiedRecordedPowerW?.let { String.format(Locale.US, "%.2fW", it) } ?: "Unavailable"))
+                             sample.unverifiedRecordedPowerW?.let { String.format(Locale.US, "%.2fW", it) } ?: "Unavailable",
+                            if (sample.hasIntervalProvenance) "Recorded elapsed/sequence evidence" else "Legacy wall timestamp only"))
                 }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                     writer.appendLine("Section,Date,Metric,Value,Details")

@@ -102,4 +102,17 @@ class TelemetryWidgetTest {
             assertEquals("Awaiting battery observation", views.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
         }
     }
+    @Test fun oldLevelHistoryRemainsVisibleAsUnlinkedPoints() {
+        val app = RuntimeEnvironment.getApplication()
+        val now = System.currentTimeMillis()
+        val battery = BatterySnapshot(64,0,android.os.BatteryManager.BATTERY_STATUS_DISCHARGING,3800,0,32f,2,-1,-1,"On battery")
+        val history = listOf(BatteryHistorySample(now-600_000,65,32f,3.8f,0f,0f,false,"On battery"),
+            BatteryHistorySample(now-300_000,64,32f,3.8f,0f,0f,false,"On battery"))
+        assertTrue(BatteryHistoryIntervals.pairs(history).isEmpty())
+        val views=TelemetryWidget.render(app,705,TelemetryWidget.Kind.BATTERY,true,battery,history,emptyList())
+            .apply(app,AppWidgetHostView(app))
+        assertEquals(android.view.View.VISIBLE,views.findViewById<android.view.View>(R.id.telemetry_chart).visibility)
+        assertEquals("Recorded range  64–65%",views.findViewById<TextView>(R.id.telemetry_history).text.toString())
+    }
+
 }
