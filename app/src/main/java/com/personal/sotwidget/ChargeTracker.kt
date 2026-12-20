@@ -105,7 +105,6 @@ object ChargeTracker {
         // The connection broadcast can precede the updated battery sticky intent.
         // Let sample() start a session only after observing an explicit charging state.
         if (snapshot.observationAvailable && snapshot.plugged != 0) sample(context, snapshot)
-        WidgetUpdater.refresh(context)
     }
 
     @Synchronized
@@ -121,7 +120,6 @@ object ChargeTracker {
                 moment, ChargeEndReason.UNPLUGGED)
         }
         if (snapshot.observationAvailable && snapshot.plugged == 0) sample(context, snapshot)
-        WidgetUpdater.refresh(context)
     }
 
     /**

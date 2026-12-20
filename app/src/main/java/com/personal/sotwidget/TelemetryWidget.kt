@@ -35,13 +35,21 @@ object TelemetryWidget {
         return width >= 225*scale && height >= 220*scale
     }
     fun update(context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind,
-               data: WidgetRefreshData = WidgetRefreshData(context)) {
+               data: WidgetRefreshData = WidgetRefreshData(context),
+               revisions: Map<Int, Long> = WidgetUpdater.revisions.begin(ids)) {
         if (ids.isEmpty()) return
+        val provider = if (kind == Kind.CHARGING) ChargingInsightsWidgetProvider::class.java else BatteryInsightsWidgetProvider::class.java
+        fun publish(id: Int, views: RemoteViews) {
+            WidgetUpdater.revisions.publish(id, revisions[id]) {
+                if (manager.getAppWidgetInfo(id)?.provider == ComponentName(context, provider))
+                    manager.updateAppWidget(id, views)
+            }
+        }
         val battery = data.battery
         val history = mutableMapOf<Int,List<BatteryHistorySample>>()
         val allHistory by lazy { BatteryHistory.samples(context,30).filter { it.level in 0..100 } }
         val sessions by lazy { ChargeTracker.sessions(context).sortedByDescending { it.endedAt } }
-        val now=System.currentTimeMillis()
+        val now=data.wallNow
         val fontScale=context.resources.configuration.fontScale
         ids.forEach { id ->
             try {
@@ -61,9 +69,23 @@ object TelemetryWidget {
                     RemoteViews(map)
                 } else views(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
                     options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))
-                manager.updateAppWidget(id, remote)
+                publish(id, remote)
             } catch (error: Exception) {
                 android.util.Log.e("TelemetryWidget", "Failed widget update for $id", error)
+                try {
+                    val fallback = RemoteViews(context.packageName, R.layout.widget_sot_fallback)
+                    fallback.setTextViewText(R.id.widget_fallback_message, "SOT Widget · Tap to open")
+                    val open = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra("open_tab", if (kind == Kind.CHARGING) 2 else 3)
+                        this.data = android.net.Uri.parse("sotwidget://telemetry/$id/fallback")
+                    }
+                    fallback.setOnClickPendingIntent(R.id.widget_fallback_root, PendingIntent.getActivity(
+                        context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                    publish(id, fallback)
+                } catch (fallbackError: Exception) {
+                    android.util.Log.e("TelemetryWidget", "Safe fallback failed for $id", fallbackError)
+                }
             }
         }
     }
@@ -114,7 +136,9 @@ object TelemetryWidget {
             }
         } else
             if (battery.hasTemperature) number(battery.temperatureC, "%.1f°C") + " · " + BatteryMonitor.healthLabel(battery.health) else BatteryMonitor.healthLabel(battery.health), accent)
-        views.setImageViewBitmap(R.id.telemetry_gauge, gauge(battery.level, accent, colors.border))
+        views.setImageViewBitmap(R.id.telemetry_gauge,
+            data?.cachedBitmap("telemetry-gauge", battery.level, accent, colors.border) { gauge(battery.level, accent, colors.border) }
+                ?: gauge(battery.level, accent, colors.border))
         views.setContentDescription(R.id.telemetry_gauge, if (battery.level in 0..100) "Battery level ${battery.level} percent" else "Battery level unavailable")
         if (large) {
             val period=WidgetPreferences.telemetryPeriod(context,id,if(charging) 30 else 1)
@@ -148,7 +172,10 @@ object TelemetryWidget {
                 views.setImageViewBitmap(R.id.telemetry_chart, art)
                 views.setContentDescription(R.id.telemetry_chart, chargingStyle.label + " · Open charging visualization")
             } else if (!charging && connected) {
-                views.setImageViewBitmap(R.id.telemetry_chart, trend(samples, accent, colors.border, period))
+                views.setImageViewBitmap(R.id.telemetry_chart,
+                    data?.cachedBitmap("telemetry-trend", period, accent, colors.border) {
+                        trend(samples, accent, colors.border, period, data.wallNow)
+                    } ?: trend(samples, accent, colors.border, period, System.currentTimeMillis()))
                 views.setContentDescription(R.id.telemetry_chart, "Recorded battery level over the last "+WidgetHistoryPeriod.label(period))
             }
             val details = if (charging) {
@@ -201,12 +228,11 @@ object TelemetryWidget {
         return b
     }
 
-    private fun trend(samples: List<BatteryHistorySample>, accent: Int, track: Int, days: Int): Bitmap {
+    private fun trend(samples: List<BatteryHistorySample>, accent: Int, track: Int, days: Int, end: Long): Bitmap {
         val b = Bitmap.createBitmap(420, 100, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track; strokeWidth = 1f }
         for (y in listOf(4f, 50f, 96f)) c.drawLine(3f, y, 417f, y, p)
-        val end = System.currentTimeMillis()
         val duration=WidgetHistoryPeriod.durationMs(days)
         val start = end - duration
         p.color = accent; p.strokeWidth = 3f; p.strokeCap = Paint.Cap.ROUND
@@ -227,7 +253,10 @@ abstract class BaseTelemetryWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) { WidgetUpdater.schedule(context) }
     override fun onDisabled(context: Context) { WidgetUpdater.schedule(context) }
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { WidgetPreferences.clearWidget(context, it) }
+        appWidgetIds.forEach {
+            WidgetUpdater.revisions.forget(it)
+            WidgetPreferences.clearWidget(context, it)
+        }
     }
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val owned = ids.filter { manager.getAppWidgetInfo(it)?.provider == ComponentName(context, javaClass) }.toIntArray()

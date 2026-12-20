@@ -111,10 +111,10 @@ class ChargeObservationService : Service() {
             }
             if (powerEvent) WidgetUpdater.reconcilePowerEvent(this)
             val observed = ChargeTracker.presentationSnapshot(this, raw)
-            if (window.shouldPresent(observed)) {
-                // The power-event handlers already refresh once. Never refresh for
-                // every current reading or animate a launcher widget continuously.
-                if (!powerEvent) WidgetUpdater.refresh(this)
+            val present = window.shouldPresent(observed)
+            // No full rendering inside the charge tracker lock or on the service main thread.
+            if (powerEvent || present) WidgetUpdater.requestRefresh(this)
+            if (present) {
                 val reading = ChargingReading.from(observed)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.notify(NOTIFICATION_ID, notification(reading.stateText + " · " + reading.levelText))

@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 
 /** A short-lived snapshot for one refresh batch; never persist or reuse across batches. */
-class WidgetRefreshData(context: Context) {
+class WidgetRefreshData(context: Context, private val requestedModes: Set<Int> = setOf(WidgetPreferences.SINCE_MIDNIGHT)) {
     private val app = context.applicationContext
     val battery: BatterySnapshot by lazy {
         val raw = BatteryMonitor.read(app)
@@ -12,7 +12,17 @@ class WidgetRefreshData(context: Context) {
         ChargeTracker.presentationSnapshot(app, raw)
     }
     val hasAccess by lazy { SotCalculator.hasUsageAccess(app) }
-    private val totals = mutableMapOf<Int, ScreenTimeReading>()
+    private val totals by lazy {
+        val modes = (requestedModes + WidgetPreferences.SINCE_MIDNIGHT).filter {
+            it != WidgetPreferences.SINCE_FULL_CHARGE || (battery.observationAvailable && battery.plugged == 0)
+        }.toSet()
+        SotCalculator.readings(app, modes).toMutableMap()
+    }
+    val wallNow by lazy { System.currentTimeMillis() }
+    private data class BitmapKey(val name: String, val args: List<Int>)
+    private val bitmaps = mutableMapOf<BitmapKey, Bitmap>()
+    internal fun cachedBitmap(name: String, vararg args: Int, draw: () -> Bitmap): Bitmap =
+        bitmaps.getOrPut(BitmapKey(name, args.toList()), draw)
     val today by lazy { sot(WidgetPreferences.SINCE_MIDNIGHT) }
     fun sot(mode: Int): ScreenTimeReading = if (!hasAccess) ScreenTimeReading()
         else totals.getOrPut(mode) { SotCalculator.currentReading(app, mode) }
