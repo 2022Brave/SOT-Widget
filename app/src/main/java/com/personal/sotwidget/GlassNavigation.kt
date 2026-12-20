@@ -40,11 +40,14 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     }
     fun selectTab(index: Int, animate: Boolean) {
         if(index !in 0 until childCount) return
-        if(initialized && target==index) return
+        if(initialized && target==index) {
+            if(!animate || !MotionPolicy.enabled(context)) finishMotion()
+            return
+        }
         target=index
         animator?.cancel()
         val from=edges
-        if(!initialized || !animate || !MotionPolicy.enabled(context) || !isAttachedToWindow) {
+        if(!initialized || !animate || !MotionPolicy.enabled(context) || !isAttachedToWindow || !isShown || windowVisibility!=VISIBLE || !hasWindowFocus()) {
             position=index.toFloat(); edges=SpringMotion.Edges(position, position); initialized=true; refreshTints(); invalidate(); return
         }
         animator=ValueAnimator.ofFloat(0f,1f).apply {
@@ -65,6 +68,7 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
         val contrast = if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .36) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
         for (i in 0 until childCount) {
             val child = getChildAt(i) as? android.widget.TextView ?: continue
+            if(child.isSelected!=(i==target)) child.isSelected=i==target
             val amount = (1f - kotlin.math.abs(position-i)*2.1f).coerceIn(0f,1f)
             val tint = mix(colors.secondary,contrast,amount)
             if (child.currentTextColor != tint) { child.setTextColor(tint); child.compoundDrawables.forEach { it?.setTint(tint) } }
@@ -122,6 +126,14 @@ class GlassNavigation(context: Context) : LinearLayout(context) {
     override fun onWindowVisibilityChanged(visibility:Int) {
         super.onWindowVisibilityChanged(visibility)
         if(visibility != VISIBLE) finishMotion()
+    }
+    override fun onVisibilityAggregated(isVisible:Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if(!isVisible) finishMotion()
+    }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(!hasWindowFocus) finishMotion()
     }
     internal fun selectedTab() = target
     internal fun indicatorPosition() = position

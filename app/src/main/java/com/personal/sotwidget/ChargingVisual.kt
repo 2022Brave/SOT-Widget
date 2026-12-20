@@ -5,6 +5,7 @@ import android.graphics.*
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
+import android.view.Choreographer
 import kotlin.math.*
 
 /** Shared renderer: live foreground view and a single static launcher bitmap. */
@@ -274,15 +275,32 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
             thermal<PowerManager.THERMAL_STATUS_MODERATE
         return oldHz!=cachedHz || oldGpu!=cachedGpuEligible
     }
-    private val frameCallback = Runnable {
+    private val visibleRect=Rect()
+    private val cadence=ChargingFrameCadence()
+    private val frameCallback = Choreographer.FrameCallback { frameTime ->
         framePending=false
-        if(foreground && isAttachedToWindow && isShown) invalidate()
+        if (!canRender() || cachedHz<=0) {
+            cadence.reset()
+            wasAnimating=false
+            diagnosticCounter?.pause()
+        } else if (cadence.shouldDraw(frameTime,cachedHz)) {
+            invalidate()
+        } else {
+            scheduleFrame()
+        }
+    }
+    private fun canRender()=foreground && isAttachedToWindow && isShown &&
+        windowVisibility==VISIBLE && hasWindowFocus() && getGlobalVisibleRect(visibleRect)
+    private fun scheduleFrame() {
+        if(framePending) return
+        framePending=true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
     private fun cancelFrame() {
-        removeCallbacks(frameCallback)
+        if(framePending) Choreographer.getInstance().removeFrameCallback(frameCallback)
         framePending=false
+        cadence.reset()
     }
-    private val visibleRect=Rect()
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES }
     fun setStyle(value: ChargingStyle) { if(style==value) return; style=value; wasAnimating=false; updateDescription(); invalidate() }
     fun setReading(value: ChargingReading) {
@@ -306,7 +324,7 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     }
     fun pulse() { pulseUntil=SystemClock.elapsedRealtime()+700L; invalidate() }
     fun refreshRenderPolicy() {
-        if(!foreground || !isShown || !hasWindowFocus()) return
+        if(!canRender()) return
         val now=SystemClock.elapsedRealtime()
         val changed=updateRenderPolicy(now)
         if(changed || cachedHz>0 && !framePending &&
@@ -317,8 +335,7 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
         val now=SystemClock.elapsedRealtime()
         updateRenderPolicy(now)
         val hz=cachedHz
-        val animate=foreground && isShown && windowVisibility==VISIBLE && hasWindowFocus() &&
-            getGlobalVisibleRect(visibleRect) && hz>0 &&
+        val animate=canRender() && hz>0 &&
             (reading.state==ChargingState.CHARGING || now<pulseUntil || completionStarted>=0L && now-completionStarted<ChargingMotion.COMPLETION_MS)
         if(animate && !wasAnimating) animationStarted=now
         wasAnimating=animate
@@ -344,15 +361,9 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
             }
         }
         if(measure) counter?.record(drawStart,SystemClock.elapsedRealtimeNanos(),usedGpu,hz) else counter?.pause()
-        // One scheduled redraw maximum. Prefer display-clock alignment at full cadence.
-        if(animate) {
-            if(hz >= cachedRefresh.toInt()) {
-                cancelFrame(); postInvalidateOnAnimation()
-            } else if(!framePending) {
-                framePending=true
-                postDelayed(frameCallback,ChargingFramePolicy.intervalMs(hz))
-            }
-        } else cancelFrame()
+        // One display-clock callback maximum. Skip ineligible vsyncs without
+        // invalidating the artwork; telemetry changes still invalidate directly.
+        if(animate) scheduleFrame() else cancelFrame()
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
@@ -363,6 +374,11 @@ class ChargingVisual(context: Context, colors: SotTheme.Colors, accent: Int) : V
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if(isVisible) invalidate() else { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
+    }
+    override fun onWindowVisibilityChanged(visibility:Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if(visibility!=VISIBLE) { wasAnimating=false; cancelFrame(); diagnosticCounter?.pause() }
+        else { lastRenderPolicyAt=-1L; invalidate() }
     }
     override fun onDetachedFromWindow() { foreground=false; pulseUntil=0L; completionStarted=-1L; cancelFrame(); diagnosticCounter?.pause(); super.onDetachedFromWindow() }
 }
