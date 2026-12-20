@@ -26,8 +26,12 @@ class WidgetRefreshData(context: Context, private val requestedModes: Set<Int> =
     val today by lazy { sot(WidgetPreferences.SINCE_MIDNIGHT) }
     fun sot(mode: Int): ScreenTimeReading = if (!hasAccess) ScreenTimeReading()
         else totals.getOrPut(mode) { SotCalculator.currentReading(app, mode) }
-    val week by lazy { if (hasAccess) runCatching { UsageAnalytics.weekly(app) }.getOrDefault(emptyList()) else emptyList() }
-    val apps by lazy { if (hasAccess) runCatching { UsageAnalytics.topApps(app, 12) }.getOrDefault(emptyList()) else emptyList() }
+    private val weeklyUsage by lazy {
+        if (hasAccess) runCatching { UsageAnalytics.weeklySummary(app, 12) }.getOrElse { WeeklyUsage(emptyList(), emptyList()) }
+        else WeeklyUsage(emptyList(), emptyList())
+    }
+    val week get() = weeklyUsage.screen
+    val apps get() = weeklyUsage.apps
     private val chargingArt = mutableMapOf<Triple<ChargingStyle, Int, Int>, Bitmap>()
     fun chargingArtwork(style: ChargingStyle, theme: Int, accent: Int): Bitmap =
         chargingArt.getOrPut(Triple(style, theme, accent)) {
