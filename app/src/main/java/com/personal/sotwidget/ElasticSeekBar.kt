@@ -22,7 +22,7 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
 
     init {
         minimumHeight = (48 * density).toInt()
-        val inset = (24 * density).toInt()
+        val inset = (28 * density).toInt()
         setPadding(inset, paddingTop, inset, paddingBottom)
         splitTrack = false
     }
@@ -30,7 +30,7 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
     private fun settle(target: Float) {
         animator?.cancel()
         animator = null
-        if (!MotionPolicy.enabled(context) || !isAttachedToWindow || !isShown) {
+        if (!MotionPolicy.enabled(context) || !isAttachedToWindow || !isShown || windowVisibility != VISIBLE || !hasWindowFocus()) {
             stretch = 0f
             bias = 0f
             invalidate()
@@ -59,7 +59,9 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
                 lastTouchX=event.x; lastTouchTime=event.eventTime
                 settle(.45f)
             }
-            MotionEvent.ACTION_MOVE -> if(held && MotionPolicy.enabled(context)) {
+            MotionEvent.ACTION_MOVE -> if(held && !MotionPolicy.enabled(context)) {
+                animator?.cancel(); animator=null; stretch=0f; bias=0f; invalidate()
+            } else if(held) {
                 val index=event.findPointerIndex(pointerId)
                 if(index>=0) {
                     animator?.cancel(); animator=null
@@ -71,7 +73,11 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> if(held && event.getPointerId(event.actionIndex)==pointerId) {
-                held=false; pointerId=-1; settle(0f)
+                val next=if(event.actionIndex==0) 1 else 0
+                if(next<event.pointerCount) {
+                    pointerId=event.getPointerId(next)
+                    lastTouchX=event.getX(next); lastTouchTime=event.eventTime
+                } else resetGesture()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (held) { held = false; pointerId=-1; settle(0f) }
         }
@@ -87,7 +93,8 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
         val x = if (rtl) right-(right-left)*fraction else left+(right-left)*fraction
         val start = if (rtl) right else left
-        val accent = progressTintList?.getColorForState(drawableState,Color.CYAN) ?: Color.CYAN
+        val tint = progressTintList?.getColorForState(drawableState,Color.CYAN) ?: Color.CYAN
+        val accent = if(isEnabled) tint else androidx.core.graphics.ColorUtils.setAlphaComponent(tint,112)
         val radius = (3.5f+2f*stretch)*density
         paint.color = (accent and 0x00FFFFFF) or 0x38000000
         canvas.drawRoundRect(left-radius,y-radius,right+radius,y+radius,radius,radius,paint)
@@ -101,17 +108,35 @@ class ElasticSeekBar(context: Context) : SeekBar(context) {
         canvas.drawRoundRect(x-leftRx-3*density,y-ry-3*density,x+rightRx+3*density,y+ry+3*density,ry+3*density,ry+3*density,paint)
         paint.color=accent
         canvas.drawRoundRect(x-leftRx,y-ry,x+rightRx,y+ry,ry,ry,paint)
-        paint.color=Color.argb(190,255,255,255)
+        if(isFocused && isEnabled) {
+            paint.style=Paint.Style.STROKE; paint.strokeWidth=1.5f*density
+            paint.color=accent
+            canvas.drawRoundRect(x-leftRx-4*density,y-ry-4*density,x+rightRx+4*density,y+ry+4*density,ry+4*density,ry+4*density,paint)
+            paint.style=Paint.Style.FILL
+        }
+        paint.color=Color.argb(if(isEnabled) 190 else 90,255,255,255)
         canvas.drawRoundRect(x-rx*.45f,y-ry*.55f,x+rx*.45f,y-ry*.28f,2*density,2*density,paint)
     }
 
-    override fun onDetachedFromWindow() {
+    private fun resetGesture() {
         animator?.cancel()
         animator=null
         stretch=0f
         bias=0f
         pointerId=-1
         held=false
+        invalidate()
+    }
+    override fun onVisibilityAggregated(isVisible:Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if(!isVisible) resetGesture()
+    }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(!hasWindowFocus) resetGesture()
+    }
+    override fun onDetachedFromWindow() {
+        resetGesture()
         super.onDetachedFromWindow()
     }
 }
