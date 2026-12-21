@@ -30,4 +30,11 @@ class UpdateDownloadStateTest {
         assertEquals("Download paused · waiting for network", UpdateDownloadState(DownloadManager.STATUS_PAUSED, 20, 20, 100,
             DownloadManager.PAUSED_WAITING_FOR_NETWORK).activeTitle)
     }
+    @Test fun actionableFailureReasonDoesNotConfusePausedAndFailedDownloads() {
+        assertTrue(UpdateDownloadState(DownloadManager.STATUS_FAILED, 0, 0, 100,
+            DownloadManager.ERROR_INSUFFICIENT_SPACE).failureDescription.contains("storage"))
+        assertTrue(UpdateDownloadState(DownloadManager.STATUS_FAILED, 0, 0, 100,
+            503).failureDescription.contains("503"))
+        assertFalse(UpdateManager.isActiveDownload(UpdateManager.STATUS_QUERY_UNAVAILABLE))
+    }
 }
