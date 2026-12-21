@@ -71,3 +71,7 @@ For Samsung One UI and OPPO ColorOS, first use the separate launcher preview if 
 - Keep at least one device on v2.0.5 for an end-to-end in-app OTA test once v2.1.0 is published. A signed 2.1.0 candidate already installed will not see a same-version OTA.
 
 Production publication requires a version tag included in main, or explicitly selecting Publish on main. A candidate run does not create a GitHub Release. Do not publish until the device checks are satisfactory.
+
+### In-app update recovery
+
+Downloads continue through Android DownloadManager while the app is closed. Open Settings → Software updates to see progress, cancel, or install a completed download. Completed downloads are deliberately installed from the app, not a download-complete notification. The update reader accepts only stable semantic tags and the repository's exact APK URL, declared size (up to 128 MiB), and SHA-256. Before launching Android's installer, it copies the selected download into private cache, checks the copied bytes, package name, version and exact installed signer set, and grants read-only access to that same file. Old pending downloads without a declared size still require their saved digest and version. If a provider temporarily fails or verification is interrupted by leaving the app, retry from Settings; a failed checksum or mismatched package is discarded. Device-test the install permission prompt, cancel/retry, app rotation/backgrounding during verification, and successful in-place upgrade without uninstalling.
