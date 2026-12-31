@@ -440,6 +440,14 @@ object ChargeTracker {
             .remove(KEY_CYCLE_LAST_LEVEL).remove(KEY_CYCLE_LAST_PLUGGED).apply()
     }
 
+    /** A system wall-clock edit invalidates calendar interval continuity even
+     * when the time is changed back before our next sample. Elapsed session
+     * checkpoints are still valid within the same proven boot. */
+    @Synchronized
+    fun onWallClockChanged(context: Context) {
+        invalidateBatteryContinuity(context)
+    }
+
     @Synchronized
     fun recordCycleSample(context: Context, snapshot: BatterySnapshot = BatteryMonitor.read(context)) =
         recordCycleSampleAt(context, snapshot, ChargeSessionClock.now(context))

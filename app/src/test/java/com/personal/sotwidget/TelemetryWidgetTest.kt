@@ -65,8 +65,8 @@ class TelemetryWidgetTest {
             }
             val valid = TelemetryWidget.render(app, 123, TelemetryWidget.Kind.CHARGING, large,
                 snapshot.copy(voltageMv = 4000, currentUa = 2000000), emptyList(), emptyList()).apply(app, AppWidgetHostView(app))
-            assertEquals("8.0 W", valid.findViewById<TextView>(R.id.telemetry_value).text.toString())
-            assertEquals("64% · Battery-side power", valid.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
+            assertEquals("≈8.0 W", valid.findViewById<TextView>(R.id.telemetry_value).text.toString())
+            assertEquals("64% · Battery-side est.", valid.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
         }
     }
     @Test fun historyFiltersArePerWidgetAndRenderSelectedPeriod() {
@@ -100,6 +100,17 @@ class TelemetryWidgetTest {
             assertEquals("64%", views.findViewById<TextView>(R.id.telemetry_value).text.toString())
             assertEquals("Charge state unavailable", views.findViewById<TextView>(R.id.telemetry_status).text.toString())
             assertEquals("Awaiting battery observation", views.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
+        }
+    }
+    @Test fun knownConnectionWithUnknownStatusIsNotIdleOrCharging() {
+        val app = RuntimeEnvironment.getApplication()
+        val b = BatterySnapshot(64,1,android.os.BatteryManager.BATTERY_STATUS_UNKNOWN,4000,2000000,32f,2,-1,-1,"AC")
+        for (large in listOf(false,true)) {
+            val v = TelemetryWidget.render(app,506,TelemetryWidget.Kind.CHARGING,large,b,emptyList(),emptyList())
+                .apply(app,AppWidgetHostView(app))
+            assertEquals("64%", v.findViewById<TextView>(R.id.telemetry_value).text.toString())
+            assertEquals("Connected · status unknown", v.findViewById<TextView>(R.id.telemetry_status).text.toString())
+            assertEquals("Awaiting charge status", v.findViewById<TextView>(R.id.telemetry_secondary).text.toString())
         }
     }
     @Test fun oldLevelHistoryRemainsVisibleAsUnlinkedPoints() {

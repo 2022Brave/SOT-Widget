@@ -1,0 +1,7 @@
+# Anti-AI quality gate
+
+Reject interchangeable dashboards, purple-blue gradient defaults, nested cards, overuse of pills, decorative badges/icons, meaningless glow, unbounded blur, fake chart curves, tiny thin numbers, random floating chrome, inconsistent corner systems, artificial shadows, crowded borders, mechanical symmetry and filler labels. Reject animation not connected to state or intention, including exaggerated spring/bounce and simulated numbers/power. Do not adopt an aesthetic at the expense of accuracy, accessibility or background energy.
+
+Contextual exceptions: the owner's selected Liquid Glass, Neo Pixel, Luminous, AMOLED, Light, widget pill/ring shapes, charging art and accent colors are intentional choices. Keep them specific to their task, not ubiquitous effects; respect reduced motion and app/widget platform differences. A real state chip or functional divider is legitimate. Glass must retain readable contrast with existing fallback materials. No default theme resets or copies of proprietary UI. No material or animation merely to be impressive.
+
+Review actual screens and widget tiers for functional priority, typography, hierarchy, composition, spacing, contrast, purposeful icons, theme coherence, distinct identity, interaction, reduced motion, sizing, RTL, keyboard/TalkBack, power and hardware performance. Record evidence in DESIGN_AUDIT.md; fix critical findings before release of a substantial redesign. Do not mistake CI, source review or generated mockups for a real screenshot review.

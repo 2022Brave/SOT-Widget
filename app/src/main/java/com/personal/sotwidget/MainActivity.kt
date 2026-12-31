@@ -804,7 +804,7 @@ class MainActivity : Activity() {
             setForeground(screenResumed)
         }
         live.addView(visual, LinearLayout.LayoutParams(-1, dp(208)))
-        metric(live, "—", "Battery-side charging power", 26, readableAccent(), "charge_power")
+        metric(live, "—", "Estimated battery-side charging power", 26, readableAccent(), "charge_power")
         metricPair(live, "Level change", "charge_gain", "Session time · includes pauses", "charge_duration")
         metricPair(live, "Remaining charge change", "charge_counter_gain", "Observed rate · ≥5 min / 2 pp", "charge_rate")
         val styles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -822,7 +822,7 @@ class MainActivity : Activity() {
         refreshStyleChoices()
         live.addView(styles)
         live.addView(action("Open full-screen charging") { openChargingDisplay() }, params(8, 5))
-        live.addView(text("Battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
+        live.addView(text("Estimated battery-side power · Animation follows actual charging state.", 11, muted(), false), params(2, 5))
         metricPair(live, "Battery voltage", "charge_voltage", "Reported net battery current", "charge_current")
         live.addView(text("—",12,muted(),false).apply { tag="charge_sensor_note" },params(4,4))
         live.addView(action("Inspect battery sensor readings") { showBatterySensorReport() },params(6,4))
@@ -2156,7 +2156,7 @@ class MainActivity : Activity() {
     }
     private fun reportedCurrent(b: BatterySnapshot): String = b.signedCurrentMa?.let {
         String.format(Locale.US, "%.1f mA", it) +
-            if (b.plugged != 0 && b.chargingPowerW == null) " (unverified)" else ""
+            if ((!b.observationAvailable || b.plugged != 0) && b.chargingPowerW == null) " (unverified)" else ""
     } ?: "Unavailable"
     private fun chargePower(b: BatterySnapshot) = ChargingReading.from(b).powerText
     private fun duration(ms: Long): String {

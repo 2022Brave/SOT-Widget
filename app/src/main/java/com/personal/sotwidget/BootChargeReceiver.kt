@@ -19,6 +19,10 @@ class BootChargeReceiver : BroadcastReceiver() {
                 ChargeTracker.onBootCompleted(context)
                 WidgetUpdater.schedule(context)
             }
+            Intent.ACTION_TIME_CHANGED -> ChargeTracker.onWallClockChanged(context)
+            // A zone change moves local calendar boundaries, not elapsed time.
+            Intent.ACTION_TIMEZONE_CHANGED -> Unit
+            Intent.ACTION_MY_PACKAGE_REPLACED -> WidgetUpdater.schedule(context)
             else -> return
         }
         val pending = goAsync()
