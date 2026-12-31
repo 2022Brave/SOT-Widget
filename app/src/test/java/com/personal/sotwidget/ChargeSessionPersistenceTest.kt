@@ -318,4 +318,37 @@ class ChargeSessionPersistenceTest {
         assertEquals(3f,ChargeTracker.estimatedDischargedPercent(context),.001f)
     }
 
+    @Test fun explicitWallClockChangeBreaksDischargeContinuityWithoutErasingHistory() {
+        val context = RuntimeEnvironment.getApplication()
+        val start = ChargeMoment(1_800_000_000_000L,100_000L,7,"test")
+        val unplugged = b.copy(plugged=0,status=BatteryManager.BATTERY_STATUS_DISCHARGING,source="On battery",level=80)
+        ChargeTracker.sampleAt(context,unplugged,start)
+        ChargeTracker.sampleAt(context,unplugged.copy(level=79),start.copy(wallMs=start.wallMs+300_000,elapsedMs=400_000))
+        ChargeTracker.onWallClockChanged(context)
+        ChargeTracker.sampleAt(context,unplugged.copy(level=78),start.copy(wallMs=start.wallMs+600_000,elapsedMs=700_000))
+        assertEquals(1f,ChargeTracker.estimatedDischargedPercent(context),.001f)
+        val rows=BatteryHistory.samplesBetween(context,start.wallMs,start.wallMs+600_001)
+        assertEquals(3,rows.size)
+        assertEquals(1,BatteryHistoryIntervals.pairs(rows).size)
+        val charging = start.copy(wallMs=start.wallMs+700_000,elapsedMs=800_000)
+        ChargeTracker.sampleAt(context,b,charging)
+        ChargeTracker.onWallClockChanged(context)
+        assertEquals(60_000L,ChargeTracker.sessionDurationAt(context,charging.copy(wallMs=charging.wallMs-10_000,elapsedMs=860_000)))
+        assertTrue(ChargeTracker.isChargingSessionActive(context))
+    }
+
+    @Test fun malformedRawConnectionDoesNotEndActiveSession() {
+        val context = RuntimeEnvironment.getApplication()
+        val start = ChargeMoment(1_800_000_000_000L,100_000L,7,"test")
+        ChargeTracker.sampleAt(context,b,start)
+        val raw=BatteryObservation.from(19,100,0,BatteryManager.BATTERY_STATUS_CHARGING)
+        ChargeTracker.sampleAt(context,b.copy(level=raw.level,plugged=raw.plugged,status=raw.status,
+            observationAvailable=raw.available,source=raw.source),start.copy(wallMs=start.wallMs+60_000,elapsedMs=160_000))
+        assertTrue(ChargeTracker.isChargingSessionActive(context))
+        assertTrue(ChargeTracker.sessions(context).isEmpty())
+        val end = b.copy(level=20,plugged=0,status=BatteryManager.BATTERY_STATUS_DISCHARGING,source="On battery")
+        ChargeTracker.sampleAt(context,end,start.copy(wallMs=start.wallMs+300_000,elapsedMs=400_000))
+        assertEquals(1,ChargeTracker.sessions(context).size)
+        assertEquals(ChargeEndReason.UNPLUGGED,ChargeTracker.sessions(context).single().endReason)
+    }
 }

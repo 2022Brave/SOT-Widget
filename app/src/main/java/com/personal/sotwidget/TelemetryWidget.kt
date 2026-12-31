@@ -113,26 +113,20 @@ object TelemetryWidget {
         views.setInt(R.id.telemetry_background, "setImageAlpha", WidgetPreferences.opacity(context, id) * 255 / 100)
         text(R.id.telemetry_title, if (charging) "CHARGING LIVE" else "BATTERY INSIGHTS", accent)
         text(R.id.telemetry_value, if (charging) {
-            if (!isCharging) level else reading.watts?.let { number(it, "%.1f W") } ?: level
+            if (!isCharging) level else reading.watts?.let { number(it, "≈%.1f W") } ?: level
         } else level)
         views.setTextViewTextSize(R.id.telemetry_value, android.util.TypedValue.COMPLEX_UNIT_SP,
             WidgetTypography.fit(WidgetSizing.timerSp(width - 24, context.resources.configuration.fontScale, if (large) 40f else 32f, 7),
                 WidgetPreferences.typography(context,id)))
-        text(R.id.telemetry_status, when {
-            !reading.observationAvailable -> "Charge state unavailable"
-            isCharging -> "Charging · ${battery.source}"
-            battery.status == BatteryManager.BATTERY_STATUS_FULL -> "Fully charged"
-            battery.plugged != 0 -> "Plugged in · idle"
-            else -> "On battery"
-        }, colors.secondary)
+        text(R.id.telemetry_status, reading.stateText, colors.secondary)
         text(R.id.telemetry_secondary, if (charging) {
             when {
                 !reading.observationAvailable -> "Awaiting battery observation"
                 reading.state == ChargingState.FULL -> "Charging complete"
-                reading.state == ChargingState.CONNECTED -> "Connected · not charging"
+                reading.state == ChargingState.CONNECTED -> if (reading.statusKnown) "Connected · not charging" else "Awaiting charge status"
                 !isCharging -> "Connect power to track charging"
                 !powerAvailable -> "Power not reported"
-                else -> "$level · Battery-side power"
+                else -> "$level · Battery-side est."
             }
         } else
             if (battery.hasTemperature) number(battery.temperatureC, "%.1f°C") + " · " + BatteryMonitor.healthLabel(battery.health) else BatteryMonitor.healthLabel(battery.health), accent)

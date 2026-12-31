@@ -38,33 +38,30 @@ data class BatterySnapshot(
 
 object BatteryMonitor {
     fun read(context: Context): BatterySnapshot {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
-            ?: BatteryManager.BATTERY_STATUS_UNKNOWN
-        val voltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-        val temperature = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
-        val health = intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
-            ?: BatteryManager.BATTERY_HEALTH_UNKNOWN
-        val current = safeProperty(manager, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        val counter = safeProperty(manager, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-        val cycles = if (android.os.Build.VERSION.SDK_INT >= 34) {
+        val intent = runCatching { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+        val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val present = intent?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) ?: true
+        val state = BatteryObservation.from(
+            intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1,
+            intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1,
+            intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1,
+            intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+                ?: BatteryManager.BATTERY_STATUS_UNKNOWN,
+            present
+        )
+        val voltage = if (present) intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0 else 0
+        val temperature = if (present) intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?: Int.MIN_VALUE else Int.MIN_VALUE
+        val health = if (present) intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+            ?: BatteryManager.BATTERY_HEALTH_UNKNOWN else BatteryManager.BATTERY_HEALTH_UNKNOWN
+        val current = if (present && manager != null) safeProperty(manager, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) else -1
+        val counter = if (present && manager != null) safeProperty(manager, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) else -1
+        val cycles = if (present && android.os.Build.VERSION.SDK_INT >= 34) {
             intent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) ?: -1
         } else -1
-        val source = when (plugged) {
-            BatteryManager.BATTERY_PLUGGED_AC -> "AC"
-            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
-            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
-            else -> if (plugged != 0) "Dock / other" else "On battery"
-        }
-        return BatterySnapshot(
-            if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
-            plugged, status, voltage, current, if (temperature == Int.MIN_VALUE) -273.15f else temperature / 10f, health, cycles, counter, source,
-            intent?.hasExtra(BatteryManager.EXTRA_PLUGGED) == true && intent?.hasExtra(BatteryManager.EXTRA_STATUS) == true
-        )
+        return BatterySnapshot(state.level, state.plugged, state.status, voltage, current,
+            if (temperature == Int.MIN_VALUE) -273.15f else temperature / 10f, health, cycles, counter,
+            state.source, state.available)
     }
 
     /** User-requested raw diagnostic. No guessed OEM unit conversions. */
